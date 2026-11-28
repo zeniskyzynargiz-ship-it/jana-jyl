@@ -197,4 +197,23 @@ CREATE INDEX IF NOT EXISTS jm_bans_user_idx ON jm_bans(user_id);
 CREATE INDEX IF NOT EXISTS jm_bans_phone_idx ON jm_bans(phone);
 CREATE INDEX IF NOT EXISTS jm_bans_card_idx ON jm_bans(card_hash);
 CREATE INDEX IF NOT EXISTS jm_bans_device_idx ON jm_bans(device);
+-- v6: tariffs, WhatsApp orders, receipt images in chat
+ALTER TABLE users ADD COLUMN IF NOT EXISTS jm_credits INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS unlimited_until TIMESTAMPTZ;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS games_paid BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE jm_members ADD COLUMN IF NOT EXISTS paid_with TEXT;        -- free | credit | unlimited
+ALTER TABLE jm_messages ADD COLUMN IF NOT EXISTS image TEXT;
+CREATE TABLE IF NOT EXISTS orders (
+  id          BIGSERIAL PRIMARY KEY,
+  user_id     BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  product     TEXT NOT NULL,
+  amount      INTEGER NOT NULL,
+  code        TEXT NOT NULL,
+  status      TEXT NOT NULL DEFAULT 'pending',  -- pending | paid | cancelled
+  expires_at  TIMESTAMPTZ NOT NULL,
+  paid_at     TIMESTAMPTZ,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS orders_user_idx ON orders(user_id, id DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS orders_pending_code_uniq ON orders(code) WHERE status = 'pending';
 `;

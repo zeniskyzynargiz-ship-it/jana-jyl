@@ -1,7 +1,11 @@
 import { handle } from "@/lib/http";
 import { currentUser, googleEnabled } from "@/lib/auth";
 import { mailEnabled } from "@/lib/mail";
+import { isSiteAdmin } from "@/lib/panel";
 
 export async function GET() {
-  return handle(async () => ({ user: await currentUser(), google: googleEnabled(), mail: mailEnabled() }));
+  return handle(async () => {
+    const user = await currentUser();
+    return { user, admin: isSiteAdmin(user), google: googleEnabled(), mail: mailEnabled() };
+  });
 }

@@ -7,7 +7,7 @@ import LogoMark from "./Logo";
 import LangSwitch from "./LangSwitch";
 import { useTr } from "@/lib/lang";
 
-type Item = { href?: string; icon: string; kk: string; ru: string; soon?: boolean; auth?: boolean };
+type Item = { href?: string; icon: string; kk: string; ru: string; soon?: boolean; auth?: boolean; admin?: boolean };
 
 const ITEMS: Item[] = [
   { href: "/", icon: "sparkles", kk: "Басты бет", ru: "Главная" },
@@ -15,6 +15,7 @@ const ITEMS: Item[] = [
   { href: "/join", icon: "users", kk: "Кодпен кіру", ru: "Вход по коду" },
   { href: "/dashboard", icon: "trophy", kk: "Менің кештерім", ru: "Мои праздники", auth: true },
   { href: "/jomart", icon: "gift", kk: "Жомарт Санта", ru: "Щедрый Санта" },
+  { href: "/pricing", icon: "sparkles", kk: "Тарифтер", ru: "Тарифы" },
   { href: "/ayaz", icon: "bell", kk: "Аяз ата шақыру", ru: "Пригласить Деда Мороза" },
   { href: "/ayaz/me", icon: "users", kk: "Аяз ата / Ақшақар болу", ru: "Стать Дедом Морозом / Снегурочкой" },
   { icon: "sparkles", kk: "Сыйлық ұсыныстары", ru: "Идеи подарков", soon: true },
@@ -27,11 +28,12 @@ export default function MobileMenu() {
   const path = usePathname();
   const [open, setOpen] = useState(false);
   const [user, setUser] = useState<{ name: string | null; email: string } | null>(null);
+  const [admin, setAdmin] = useState(false);
 
   useEffect(() => setOpen(false), [path]);
   useEffect(() => {
     if (!open) return;
-    fetch("/api/auth/me", { cache: "no-store" }).then((r) => r.json()).then((d) => setUser(d.user ?? null)).catch(() => {});
+    fetch("/api/auth/me", { cache: "no-store" }).then((r) => r.json()).then((d) => { setUser(d.user ?? null); setAdmin(!!d.admin); }).catch(() => {});
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     document.addEventListener("keydown", onKey);
     document.body.style.overflow = "hidden";
@@ -63,7 +65,7 @@ export default function MobileMenu() {
           </div>
         )}
         <nav className="drawer-nav">
-          {ITEMS.filter((i) => !i.auth || user).map((i) =>
+          {[...ITEMS, ...(admin ? [{ href: "/panel", icon: "trophy", kk: "Админ кабинеті", ru: "Админ-кабинет" } as Item] : [])].filter((i) => !i.auth || user).map((i) =>
             i.soon ? (
               <div key={i.kk} className="drawer-item soon-item">
                 <Icon name={i.icon} size={20} /> <span>{tr(i.kk, i.ru)}</span>

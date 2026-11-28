@@ -4,6 +4,7 @@ import { query, tx } from "./db";
 import { AppError } from "./santa";
 import { inviteCode } from "./codes";
 import { drawCycle } from "./draw";
+import { chargeJoin, planOf, refundJoins } from "./billing";
 
 /**
  * Жомарт Санта: an open Secret Santa where members send each other money to a bank card.
@@ -105,13 +106,15 @@ async function runDraw(c: C, ev: Ev) {
   const ms = (await c.query("SELECT id FROM jm_members WHERE event_id = $1 AND status = 'approved' ORDER BY id", [ev.id])).rows;
   if (ms.length < MIN_MEMBERS) {
     await c.query("UPDATE jm_events SET status = 'cancelled' WHERE id = $1", [ev.id]);
+    await refundJoins(c, "event_id = $1 AND status IN ('pending', 'approved')", [ev.id]);
     await c.query("UPDATE jm_members SET card_enc = NULL WHERE event_id = $1", [ev.id]);
     ev.status = "cancelled";
     return;
   }
   for (const { giver, receiver } of drawCycle(ms.map((m: { id: string }) => String(m.id))))
     await c.query("INSERT INTO jm_pairs (event_id, giver_id, receiver_id) VALUES ($1,$2,$3)", [ev.id, giver, receiver]);
-  // Pending requests that were never approved are closed.
+  // Pending requests that were never approved are closed, and get their entry back.
+  await refundJoins(c, "event_id = $1 AND status = 'pending'", [ev.id]);
   await c.query("UPDATE jm_members SET status = 'rejected', card_enc = NULL WHERE event_id = $1 AND status = 'pending'", [ev.id]);
   await c.query("UPDATE jm_events SET status = 'drawn', drawn_at = now() WHERE id = $1", [ev.id]);
   ev.status = "drawn";
@@ -222,8 +225,8 @@ export async function listJomart(userId: string | null) {
 const fmtCard = (d: string | null) => (d ? d.replace(/(\d{4})(?=\d)/g, "$1 ") : null);
 
 async function messages(c: C, pairId: string, asGiver: boolean) {
-  const r = await c.query("SELECT from_giver, text, created_at FROM jm_messages WHERE pair_id = $1 ORDER BY id LIMIT 200", [pairId]);
-  return r.rows.map((m: any) => ({ mine: m.from_giver === asGiver, text: m.text, at: m.created_at }));
+  const r = await c.query("SELECT id, from_giver, text, image IS NOT NULL AS has_image, created_at FROM jm_messages WHERE pair_id = $1 ORDER BY id LIMIT 200", [pairId]);
+  return r.rows.map((m: any) => ({ id: String(m.id), mine: m.from_giver === asGiver, text: m.text, image: m.has_image, at: m.created_at }));
 }
 
 function pairState(p: Pair) {
@@ -329,7 +332,9 @@ export async function viewJomart(code: string, userId: string | null, device: st
       };
     }
 
+    const plan = userId ? await planOf(c, userId) : null;
     return {
+      plan,
       event: {
         code: ev.code, title: ev.title, about: ev.about || "", minAmount: ev.min_amount, maxAmount: ev.max_amount,
         maxPeople: ev.max_people, joinUntil: ev.join_until, payUntil: ev.pay_until, status: ev.status, listed: ev.listed,
@@ -377,17 +382,19 @@ export async function joinJomart(code: string, userId: string, device: string, b
     const approved = (await c.query("SELECT count(*)::int AS n FROM jm_members WHERE event_id = $1 AND status = 'approved'", [ev.id])).rows[0].n;
     if (isOwner && approved >= ev.max_people && prev?.status !== "approved") throw new AppError(400, "Орын қалмады");
     const status = prev?.status === "approved" || isOwner ? "approved" : "pending";
-    const vals = [ev.id, userId, name, threads, phone, encryptCard(card), hash, card.slice(-4), device, status];
+    const active = prev && (prev.status === "pending" || prev.status === "approved");
+    const paidWith = active ? (prev as any).paid_with : await chargeJoin(c, userId);
+    const vals = [ev.id, userId, name, threads, phone, encryptCard(card), hash, card.slice(-4), device, status, paidWith];
     if (prev)
       await c.query(
-        `UPDATE jm_members SET name = $3, threads = $4, phone = $5, card_enc = $6, card_hash = $7, card_last4 = $8, device = $9, status = $10
+        `UPDATE jm_members SET name = $3, threads = $4, phone = $5, card_enc = $6, card_hash = $7, card_last4 = $8, device = $9, status = $10, paid_with = $11
           WHERE event_id = $1 AND user_id = $2`,
         vals
       );
     else
       await c.query(
-        `INSERT INTO jm_members (event_id, user_id, name, threads, phone, card_enc, card_hash, card_last4, device, status)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        `INSERT INTO jm_members (event_id, user_id, name, threads, phone, card_enc, card_hash, card_last4, device, status, paid_with)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
         vals
       );
     return { ok: true, status };
@@ -398,6 +405,7 @@ export async function leaveJomart(code: string, userId: string) {
   return tx(async (c) => {
     const ev = await load(c, code, true);
     if (ev.status !== "open") throw new AppError(400, "Жеребе тартылғаннан кейін шығуға болмайды");
+    await refundJoins(c, "event_id = $1 AND user_id = $2 AND status IN ('pending', 'approved')", [ev.id, userId]);
     await c.query("UPDATE jm_members SET status = 'left', card_enc = NULL WHERE event_id = $1 AND user_id = $2 AND status IN ('pending', 'approved')", [ev.id, userId]);
     return { ok: true };
   });
@@ -451,12 +459,29 @@ export async function sendMessage(code: string, userId: string, b: any) {
     const side = b?.side === "get" ? "receiver" : "giver";
     const p = await myPair(c, ev, userId, side);
     const text = String(b?.text ?? "").trim().slice(0, 500);
-    if (!text) throw new AppError(400, "Хатты жазыңыз");
+    let image: string | null = null;
+    if (typeof b?.image === "string" && b.image) {
+      if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(b.image) || b.image.length > 600_000)
+        throw new AppError(400, "Чек суреті тым үлкен не дұрыс емес");
+      image = b.image;
+    }
+    if (!text && !image) throw new AppError(400, "Хатты жазыңыз");
     const n = (await c.query("SELECT count(*)::int AS n FROM jm_messages WHERE pair_id = $1 AND created_at > now() - interval '1 hour'", [p.id])).rows[0].n;
     if (n >= 40) throw new AppError(429, "Хат тым көп. Сәлден соң жазыңыз.");
-    await c.query("INSERT INTO jm_messages (pair_id, from_giver, text) VALUES ($1,$2,$3)", [p.id, side === "giver", text]);
+    await c.query("INSERT INTO jm_messages (pair_id, from_giver, text, image) VALUES ($1,$2,$3,$4)", [p.id, side === "giver", text, image]);
     return { ok: true };
   });
+}
+
+/** A picture sent in the pair chat: visible to the two people of that pair and to the organizer. */
+export async function getMessageImage(code: string, userId: string, messageId: string) {
+  const r = await query<{ image: string | null }>(
+    `SELECT msg.image FROM jm_messages msg JOIN jm_pairs p ON p.id = msg.pair_id JOIN jm_events e ON e.id = p.event_id
+       JOIN jm_members g ON g.id = p.giver_id JOIN jm_members r ON r.id = p.receiver_id
+      WHERE msg.id = $1 AND e.code = $2 AND (e.owner_id = $3::bigint OR g.user_id = $3::bigint OR r.user_id = $3::bigint)`,
+    [messageId, String(code).toUpperCase(), userId]
+  );
+  return r[0]?.image ?? null;
 }
 
 /** Receipt image: visible to the receiver of that transfer and to the organizer. */
@@ -493,6 +518,7 @@ export async function moderate(code: string, userId: string, memberId: string, a
         throw new AppError(400, "Бұл адам бұғатталған");
       await c.query("UPDATE jm_members SET status = 'approved' WHERE id = $1", [m.id]);
     } else if (action === "reject") {
+      await refundJoins(c, "id = $1", [m.id]);
       await c.query("UPDATE jm_members SET status = 'rejected', card_enc = NULL WHERE id = $1", [m.id]);
     } else throw new AppError(400, "Қате әрекет");
     return { ok: true };
@@ -529,6 +555,7 @@ export async function cancelJomart(code: string, userId: string) {
     const ev = await ownerEvent(c, code, userId);
     if (ev.status !== "open") throw new AppError(400, "Жеребе тартылғаннан кейін тоқтатуға болмайды");
     await c.query("UPDATE jm_events SET status = 'cancelled' WHERE id = $1", [ev.id]);
+    await refundJoins(c, "event_id = $1 AND status IN ('pending', 'approved')", [ev.id]);
     await c.query("UPDATE jm_members SET card_enc = NULL WHERE event_id = $1", [ev.id]);
     return { ok: true };
   });

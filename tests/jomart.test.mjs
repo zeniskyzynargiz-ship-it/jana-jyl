@@ -163,8 +163,16 @@ test("jomart: approve, cap, draw without self-pairs, send/confirm, dispute, pena
     assert.equal((await fresh(`/api/jomart/${C2}/join`, "POST", { name: "Жаңа", phone: phone(), card: bad.info.card })).status, 403, "same card");
     const fresh2 = await user("Жаңа2");
     assert.equal((await fresh2(`/api/jomart/${C2}/join`, "POST", { name: "Жаңа2", phone: bad.info.phone, card: card() })).status, 403, "same phone");
-    // honest members can join again
-    assert.equal((await people[0].u(`/api/jomart/${C2}/join`, "POST", { ...people[0].info, card: card(), phone: phone() })).status, 200);
+    // honest members can join again, but the free entry is used up: a bought one is needed
+    const again = { ...people[0].info, card: card(), phone: phone() };
+    const r402 = await people[0].u(`/api/jomart/${C2}/join`, "POST", again);
+    assert.equal(r402.status, 402);
+    assert.equal(r402.data.code, "NEED_PLAN");
+    await db.query("UPDATE users SET jm_credits = 1 WHERE email = (SELECT email FROM users u JOIN jm_members m ON m.user_id = u.id JOIN jm_events e ON e.id = m.event_id WHERE e.code = $1 AND m.name = 'U0')", [C]);
+    assert.equal((await people[0].u(`/api/jomart/${C2}/join`, "POST", again)).status, 200);
+    // leaving before the draw gives the entry back
+    assert.equal((await people[0].u(`/api/jomart/${C2}/leave`, "POST", {})).status, 200);
+    assert.equal((await people[0].u(`/api/jomart/${C2}`)).data.plan.credits, 1);
   } finally {
     await db.end();
   }

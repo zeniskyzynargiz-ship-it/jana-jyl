@@ -1,0 +1,104 @@
+import { randomInt } from "crypto";
+import type { PoolClient } from "pg";
+import { query, tx } from "./db";
+import { AppError } from "./santa";
+import { ORDER_HOURS, productByKey } from "./plans";
+
+type C = Pick<PoolClient, "query">;
+
+export async function planOf(c: C | null, userId: string) {
+  const q = c ? (s: string, p: unknown[]) => c.query(s, p).then((r) => r.rows) : query;
+  const u = (await q("SELECT jm_credits, unlimited_until, games_paid FROM users WHERE id = $1", [userId]))[0];
+  const free = (await q("SELECT 1 FROM jm_members WHERE user_id = $1 AND paid_with = 'free' LIMIT 1", [userId]))[0];
+  const unlimited = u?.unlimited_until && new Date(u.unlimited_until) > new Date() ? u.unlimited_until : null;
+  return {
+    credits: u?.jm_credits ?? 0,
+    unlimitedUntil: unlimited as Date | null,
+    games: !!u?.games_paid || !!unlimited,
+    freeUsed: !!free,
+  };
+}
+
+/** Takes one Жомарт Санта entry from the user: unlimited plan, then the free first one, then a bought credit. */
+export async function chargeJoin(c: C, userId: string): Promise<string> {
+  const p = await planOf(c, userId);
+  if (p.unlimitedUntil) return "unlimited";
+  if (!p.freeUsed) return "free";
+  const r = await c.query("UPDATE users SET jm_credits = jm_credits - 1 WHERE id = $1 AND jm_credits > 0 RETURNING id", [userId]);
+  if (r.rowCount) return "credit";
+  throw new AppError(402, "Тегін қосылу қолданылған. Жалғастыру үшін тариф алыңыз.", "NEED_PLAN");
+}
+
+/** Gives back what a membership used when it ends before the draw (left, rejected, cancelled). */
+export async function refundJoins(c: C, where: string, params: unknown[]) {
+  const rows = (await c.query(`SELECT id, user_id, paid_with FROM jm_members WHERE ${where} AND paid_with IS NOT NULL`, params)).rows;
+  for (const m of rows) {
+    if (m.paid_with === "credit") await c.query("UPDATE users SET jm_credits = jm_credits + 1 WHERE id = $1", [m.user_id]);
+    await c.query("UPDATE jm_members SET paid_with = NULL WHERE id = $1", [m.id]);
+  }
+}
+
+// ---------- orders ----------
+
+export async function createOrder(userId: string, productKey: unknown) {
+  const p = productByKey(productKey);
+  if (!p) throw new AppError(400, "Тариф табылмады");
+  const recent = await query("SELECT 1 FROM orders WHERE user_id = $1 AND created_at > now() - interval '1 hour'", [userId]);
+  if (recent.length >= 10) throw new AppError(429, "Тапсырыс тым көп. Сәлден соң қайталаңыз.");
+  // One open order per product: reuse it instead of piling up codes.
+  const open = (await query("SELECT * FROM orders WHERE user_id = $1 AND product = $2 AND status = 'pending' AND expires_at > now()", [userId, p.key]))[0];
+  if (open) return orderOut(open);
+  for (let i = 0; i < 8; i++) {
+    const code = String(randomInt(100000, 1000000));
+    try {
+      const r = await query(
+        `INSERT INTO orders (user_id, product, amount, code, expires_at) VALUES ($1,$2,$3,$4, now() + make_interval(hours => $5)) RETURNING *`,
+        [userId, p.key, p.amount, code, ORDER_HOURS]
+      );
+      return orderOut(r[0]);
+    } catch (e: any) {
+      if (e?.code !== "23505") throw e;
+      // a stale pending code may hold the number: expire old ones and retry
+      await query("UPDATE orders SET status = 'cancelled' WHERE status = 'pending' AND expires_at < now()");
+    }
+  }
+  throw new AppError(500, "Код жасау мүмкін болмады, қайталап көріңіз");
+}
+
+const orderOut = (o: any) => ({
+  id: String(o.id), product: o.product, amount: o.amount, code: o.code,
+  status: o.status === "pending" && new Date(o.expires_at) < new Date() ? "expired" : o.status,
+  expiresAt: o.expires_at, paidAt: o.paid_at, createdAt: o.created_at,
+});
+
+export async function myBilling(userId: string) {
+  const orders = await query("SELECT * FROM orders WHERE user_id = $1 ORDER BY id DESC LIMIT 10", [userId]);
+  return { plan: await planOf(null, userId), orders: orders.map(orderOut) };
+}
+
+export async function cancelOrder(userId: string, id: string) {
+  await query("UPDATE orders SET status = 'cancelled' WHERE id = $1 AND user_id = $2 AND status = 'pending'", [id, userId]);
+  return { ok: true };
+}
+
+/** Admin confirms payment by the 6-digit code; the tariff is applied at once. */
+export async function activateOrder(rawCode: unknown) {
+  const code = String(rawCode ?? "").replace(/\D/g, "");
+  if (code.length !== 6) throw new AppError(400, "6 санды кодты жазыңыз");
+  return tx(async (c) => {
+    const o = (await c.query("SELECT * FROM orders WHERE code = $1 AND status = 'pending' FOR UPDATE", [code])).rows[0];
+    if (!o) throw new AppError(404, "Мұндай күтудегі код жоқ");
+    if (new Date(o.expires_at) < new Date()) throw new AppError(400, "Кодтың мерзімі өтіп кеткен. Клиент жаңа код алуы керек.");
+    const p = productByKey(o.product)!;
+    if (p.joins) await c.query("UPDATE users SET jm_credits = jm_credits + $2 WHERE id = $1", [o.user_id, p.joins]);
+    if (p.unlimitedDays)
+      await c.query(
+        "UPDATE users SET unlimited_until = GREATEST(COALESCE(unlimited_until, now()), now()) + make_interval(days => $2) WHERE id = $1",
+        [o.user_id, p.unlimitedDays]
+      );
+    if (p.games) await c.query("UPDATE users SET games_paid = true WHERE id = $1", [o.user_id]);
+    await c.query("UPDATE orders SET status = 'paid', paid_at = now() WHERE id = $1", [o.id]);
+    const u = (await c.query("SELECT email, name FROM users WHERE id = $1", [o.user_id])).rows[0];
+    return { ok: true, product: o.product, amount: o.amount, email: u?.email, name: u?.name };
+  });
+}

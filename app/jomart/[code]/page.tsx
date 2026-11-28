@@ -9,13 +9,14 @@ import { useLang, useTr } from "@/lib/lang";
 import { fmtCardInput, fmtWhen, timeLeft } from "@/lib/jomart-ui";
 import { resizeImage } from "@/lib/image";
 
-type Msg = { mine: boolean; text: string; at: string };
+type Msg = { id: string; mine: boolean; text: string; image: boolean; at: string };
 type PairState = {
   pairId: string; sentAt: string | null; confirmedAt: string | null; disputedAt: string | null;
   resolved: string | null; hasReceipt: boolean; messages: Msg[];
 };
 type Row = { id: string; name: string; threads: string | null; phone: string; last4: string; done: number };
 type View = {
+  plan: { credits: number; unlimitedUntil: string | null; games: boolean; freeUsed: boolean } | null;
   event: {
     code: string; title: string; about: string; minAmount: number; maxAmount: number; maxPeople: number; joinUntil: string;
     payUntil: string; status: string; listed: boolean; approved: number; pending: number; isOwner: boolean;
@@ -33,21 +34,38 @@ function Chat({ code, side, messages, onSent, title }: { code: string; side: "gi
   const tr = useTr();
   const [text, setText] = useState("");
   const [err, setErr] = useState("");
+  async function post(body: { text?: string; image?: string }) {
+    setErr("");
+    try { await api(`/api/jomart/${code}/message`, { method: "POST", body: { side, ...body } }); setText(""); onSent(); }
+    catch (e: any) { setErr(e.message); }
+  }
   async function send(e: React.FormEvent) {
     e.preventDefault();
-    if (!text.trim()) return;
-    setErr("");
-    try { await api(`/api/jomart/${code}/message`, { method: "POST", body: { side, text } }); setText(""); onSent(); }
-    catch (e: any) { setErr(e.message); }
+    if (text.trim()) await post({ text });
+  }
+  async function pick(e: React.ChangeEvent<HTMLInputElement>) {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    if (!f) return;
+    try { await post({ image: await resizeImage(f, 1000, 0.7), text: text.trim() }); }
+    catch { setErr(tr("Суретті ашу мүмкін болмады", "Не удалось открыть фото")); }
   }
   return (
     <div style={{ marginTop: 14 }}>
       <div className="small soft">{title}</div>
       <div className="chat">
         {messages.length === 0 && <div className="small muted" style={{ textAlign: "center" }}>{tr("Әзірге хат жоқ", "Сообщений пока нет")}</div>}
-        {messages.map((m, i) => <div key={i} className={`bubble ${m.mine ? "mine" : ""}`}>{m.text}</div>)}
+        {messages.map((m) => (
+          <div key={m.id} className={`bubble ${m.mine ? "mine" : ""}`}>
+            {m.text}
+            {m.image && <a href={`/api/jomart/${code}/img/${m.id}`} target="_blank" rel="noopener noreferrer"><img className="chat-img" src={`/api/jomart/${code}/img/${m.id}`} alt={tr("Чек", "Чек")} loading="lazy" /></a>}
+          </div>
+        ))}
       </div>
       <form onSubmit={send} style={{ display: "flex", gap: 8, marginTop: 8 }}>
+        <label className="btn btn-ghost btn-sm" style={{ cursor: "pointer", flex: "0 0 auto" }} aria-label={tr("Чек суретін жіберу", "Отправить фото чека")}>
+          🧾<input type="file" accept="image/*" hidden onChange={pick} />
+        </label>
         <input className="input" style={{ margin: 0 }} maxLength={500} value={text} onChange={(e) => setText(e.target.value)} placeholder={tr("Хат жазу…", "Написать…")} />
         <button className="btn btn-ghost btn-sm" aria-label={tr("Жіберу", "Отправить")}><Icon name="arrow" /></button>
       </form>
@@ -95,10 +113,11 @@ export default function JomartPage({ params }: { params: Promise<{ code: string 
     return () => clearInterval(t);
   }, [v?.event.status, load]);
 
+  const [needPlan, setNeedPlan] = useState(false);
   async function act(url: string, body?: unknown) {
-    setBusy(true); setErr("");
+    setBusy(true); setErr(""); setNeedPlan(false);
     try { await api(url, { method: "POST", body: body ?? {} }); load(); return true; }
-    catch (e: any) { setErr(e.message); return false; }
+    catch (e: any) { setErr(e.message); if (e.code === "NEED_PLAN") setNeedPlan(true); return false; }
     finally { setBusy(false); }
   }
   async function copy(text: string, what: string) {
@@ -186,7 +205,16 @@ export default function JomartPage({ params }: { params: Promise<{ code: string 
               <span className="small">{tr(`Ережемен келісемін: ${fmtWhen(e.payUntil, lang)} дейін ${tenge(e.minAmount)} – ${tenge(e.maxAmount)} аралығында аудармасам, 90 күнге бұғатталамын. Сома осы аралықта болса, алушы «аз жібердің» деп шағымдана алмайды.`,
                                           `Согласен с правилами: если до ${fmtWhen(e.payUntil, lang)} не переведу сумму от ${tenge(e.minAmount)} до ${tenge(e.maxAmount)}, меня заблокируют на 90 дней. Если сумма в этих пределах, получатель не может жаловаться, что мало.`)}</span>
             </label>
-            {err && <div className="err">{err}</div>}
+            {v.plan && (
+              <div className="note">
+                {v.plan.unlimitedUntil ? tr("Сізде шексіз тариф бар ✓", "У вас безлимитный тариф ✓")
+                  : !v.plan.freeUsed ? tr("Бұл сіздің тегін қосылуыңыз 🎁", "Это ваше бесплатное участие 🎁")
+                  : v.plan.credits > 0 ? tr(`Қалған қосылу: ${v.plan.credits}. Біреуі қолданылады.`, `Осталось участий: ${v.plan.credits}. Будет использовано одно.`)
+                  : <>{tr("Тегін қосылу қолданылған. Қосылу үшін тариф керек: 300 ₸-ден бастап.", "Бесплатное участие уже использовано. Для участия нужен тариф: от 300 ₸.")} <Link href="/pricing">{tr("Тарифтер →", "Тарифы →")}</Link></>}
+                <div className="small soft" style={{ marginTop: 4 }}>{tr("Ұйымдастырушы бас тартса не өзіңіз шықсаңыз, қосылу қайтарылады.", "Если организатор отклонит или вы выйдете сами, участие вернётся.")}</div>
+              </div>
+            )}
+            {err && <div className="err">{err}{needPlan && <> <Link href="/pricing">{tr("Тарифтер →", "Тарифы →")}</Link></>}</div>}
             <button className="btn btn-red btn-block mt" disabled={busy || !agree || card.replace(/\D/g, "").length !== 16}>
               {busy ? <span className="spin" /> : <Icon name="arrow" />} {tr("Өтініш жіберу", "Отправить заявку")}
             </button>
