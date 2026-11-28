@@ -2,12 +2,13 @@
 import Link from "next/link";
 import { use, useEffect, useState } from "react";
 import Header from "@/components/Header";
-import { api, tenge } from "@/lib/client";
+import { api } from "@/lib/client";
 import { useLang, useTr } from "@/lib/lang";
-import { STATUS_LABEL, TIER_LABEL, fmtDay } from "@/lib/ayaz-ui";
+import { STATUS_LABEL, fmtDay } from "@/lib/ayaz-ui";
+import PackageCard, { type Pkg } from "@/components/PackageCard";
 
 type Booking = {
-  tier: string; price: number; day: string; slot: string; name: string; address: string; note: string | null; status: string; items: string;
+  tier: string; price: number; day: string; slot: string; name: string; address: string; note: string | null; status: string; items: string; pkg: Pkg;
   performer: { id: string; name: string; phone: string; city: string; hasPhoto: boolean };
 };
 
@@ -71,10 +72,7 @@ export default function BookingPage({ params }: { params: Promise<{ token: strin
               </div>
             </div>
 
-            <div className="pk sel" style={{ marginTop: 14, cursor: "default" }}>
-              <div className="pk-top"><span>{tr(...TIER_LABEL[b.tier])}</span><span className="gold">{tenge(b.price)}</span></div>
-              <div className="pk-items">{b.items}</div>
-            </div>
+            <div style={{ marginTop: 14 }}><PackageCard p={{ ...b.pkg, price: b.price }} selected /></div>
             <p style={{ marginTop: 14 }}>
               🗓 <b>{fmtDay(b.day, lang)}, {b.slot}</b><br />
               📍 {b.address}<br />

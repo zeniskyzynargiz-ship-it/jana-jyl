@@ -181,13 +181,15 @@ test("ayaz ata: performer profile, booking, slot lock, accept, cancel", async ()
   const tinyPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
   const save = await a("/api/ayaz/me", "PUT", {
     name: "Ерлан", role: "ayaz", city: "Тараз", phone: "8 701 000 00 00", photo: tinyPng,
-    packages: [{ tier: "basic", price: "15 000", items: "15 мин" }, { tier: "premium", price: 40000, items: "45 мин, шоу" }, { tier: "pro", price: 0, items: "x" }],
+    packages: [{ tier: "basic", price: "15 000", items: "15 мин" }, { tier: "premium", price: 40000, items: "45 мин, шоу", minutes: 45, features: ["gifts", "snow", "hack"] }, { tier: "pro", price: 0, items: "x" }],
     dates: ["2026-12-31", "2026-12-30", "bad"], timeFrom: "18:00", timeTo: "00:00",
   });
   assert.equal(save.status, 200);
   const me = (await a("/api/ayaz/me")).data.performer;
   assert.deepEqual(me.packages.map((p) => p.tier), ["basic", "premium"]);
   assert.equal(me.packages[0].price, 15000);
+  assert.deepEqual(me.packages[1].features, ["gifts", "snow"]);
+  assert.equal(me.packages[1].minutes, 45);
   assert.deepEqual(me.dates, ["2026-12-30", "2026-12-31"]);
   assert.equal(me.hasPhoto, true);
 
@@ -201,7 +203,7 @@ test("ayaz ata: performer profile, booking, slot lock, accept, cancel", async ()
   assert.equal(detail.slots.at(-1), "23:30");
   assert.equal(detail.slots.length, 12);
 
-  const order = { tier: "premium", day: "2026-12-31", slot: "20:00", name: "Айгүл", phone: "+7 777 111 22 33", address: "Абай 1, 5 пәтер" };
+  const order = { tier: "premium", day: "2026-12-31", slot: "20:00", name: "Айгүл", phone: `+7 777 ${String(Math.random()).slice(2, 9)}`, address: "Абай 1, 5 пәтер" };
   assert.equal((await client()(`/api/ayaz/${me.id}/book`, "POST", { ...order, slot: "17:00" })).status, 400);
   assert.equal((await client()(`/api/ayaz/${me.id}/book`, "POST", { ...order, tier: "pro" })).status, 400);
   const b1 = await client()(`/api/ayaz/${me.id}/book`, "POST", order);
@@ -215,6 +217,7 @@ test("ayaz ata: performer profile, booking, slot lock, accept, cancel", async ()
   assert.equal(view.status, "new");
   assert.equal(view.price, 40000);
   assert.equal(view.items, "45 мин, шоу");
+  assert.deepEqual(view.pkg.features, ["gifts", "snow"]);
 
   // performer sees and accepts it; another account cannot touch it
   const bk = (await a("/api/ayaz/me")).data.bookings;

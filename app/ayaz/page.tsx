@@ -37,6 +37,7 @@ export default function AyazList() {
               "Выберите город, исполнителя и пакет. Укажите дату, время и адрес. Исполнитель свяжется с вами сам."
             )}
           </p>
+          <Link href="/ayaz/how" className="linkbtn">{tr("Қалай жұмыс істейді? Пакеттер туралы →", "Как это работает? О пакетах →")}</Link>
           <label className="f" htmlFor="city">{tr("Қала", "Город")}</label>
           <select id="city" className="input" value={city} onChange={(e) => setCity(e.target.value)}>
             <option value="">{tr("Барлық қала", "Все города")}</option>

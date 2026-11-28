@@ -6,7 +6,8 @@ import Header from "@/components/Header";
 import Icon from "@/components/Icon";
 import { api, tenge } from "@/lib/client";
 import { useLang, useTr } from "@/lib/lang";
-import { ROLE_LABEL, STATUS_LABEL, TIER_LABEL, fmtDay, seasonDays } from "@/lib/ayaz-ui";
+import { FEATURES, MINUTES, ROLE_LABEL, STATUS_LABEL, TEMPLATE, TIER_LABEL, fmtDay, seasonDays } from "@/lib/ayaz-ui";
+import PackageCard from "@/components/PackageCard";
 
 const CITIES = [
   "Алматы", "Астана", "Шымкент", "Ақтөбе", "Қарағанды", "Тараз", "Өскемен", "Павлодар", "Атырау", "Семей",
@@ -14,6 +15,10 @@ const CITIES = [
 ];
 const TIERS = ["basic", "pro", "premium"];
 const TIMES = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
+
+type PkDraft = { price: string; items: string; minutes: number; features: string[] };
+const blankPk = (): Record<string, PkDraft> =>
+  Object.fromEntries(TIERS.map((t) => [t, { price: "", items: "", ...TEMPLATE[t], features: [...TEMPLATE[t].features] }]));
 
 type Booking = {
   id: string; tier: string; price: number; day: string; slot: string; customerName: string; customerPhone: string;
@@ -55,9 +60,7 @@ export default function PerformerMe() {
   const [about, setAbout] = useState("");
   const [photo, setPhoto] = useState<string | null | undefined>(undefined); // undefined = keep
   const [hasPhoto, setHasPhoto] = useState(false);
-  const [pk, setPk] = useState<Record<string, { price: string; items: string }>>({
-    basic: { price: "", items: "" }, pro: { price: "", items: "" }, premium: { price: "", items: "" },
-  });
+  const [pk, setPk] = useState<Record<string, PkDraft>>(blankPk);
   const [dates, setDates] = useState<string[]>([]);
   const [timeFrom, setTimeFrom] = useState("10:00");
   const [timeTo, setTimeTo] = useState("23:00");
@@ -75,8 +78,9 @@ export default function PerformerMe() {
       if (p) {
         setExists(true); setPerfId(p.id); setName(p.name); setRole(p.role); setCity(p.city); setPhone(p.phone); setAbout(p.about);
         setHasPhoto(p.hasPhoto); setDates(p.dates); setTimeFrom(p.timeFrom); setTimeTo(p.timeTo); setActive(p.active);
-        const next: typeof pk = { basic: { price: "", items: "" }, pro: { price: "", items: "" }, premium: { price: "", items: "" } };
-        for (const x of p.packages) next[x.tier] = { price: String(x.price), items: x.items };
+        const next = blankPk();
+        for (const t of TIERS) next[t] = { ...next[t], features: [] };
+        for (const x of p.packages) next[x.tier] = { price: String(x.price), items: x.items, minutes: x.minutes ?? 0, features: x.features ?? [] };
         setPk(next);
       } else {
         const y = days[0].slice(0, 4);
@@ -107,7 +111,7 @@ export default function PerformerMe() {
         method: "PUT",
         body: {
           name, role, city, phone, about, photo, dates, timeFrom, timeTo, active,
-          packages: TIERS.map((t) => ({ tier: t, price: pk[t].price, items: pk[t].items })),
+          packages: TIERS.map((t) => ({ tier: t, ...pk[t] })),
         },
       });
       setSaved(true); setPhoto(undefined); setVer((v) => v + 1); load();
@@ -205,22 +209,46 @@ export default function PerformerMe() {
             placeholder={tr("Тәжірибеңіз, тілдер, костюм…", "Опыт, языки, костюм…")} />
 
           <h2>{tr("Пакеттер", "Пакеты")}</h2>
-          <p className="soft small" style={{ marginTop: -6 }}>{tr("Кемінде біреуін толтырыңыз. Бос пакет көрсетілмейді.", "Заполните хотя бы один. Пустые пакеты не показываются.")}</p>
-          {TIERS.map((t) => (
-            <div key={t} className="pk" style={{ cursor: "default", marginBottom: 10 }}>
-              <div className="pk-top" style={{ alignItems: "center" }}>
-                <span>{tr(...TIER_LABEL[t])}</span>
-                <input className="input" style={{ maxWidth: 150, margin: 0 }} inputMode="numeric" placeholder={tr("баға ₸", "цена ₸")}
-                  value={pk[t].price} onChange={(e) => setPk({ ...pk, [t]: { ...pk[t], price: e.target.value.replace(/[^\d]/g, "") } })} />
+          <p className="soft small" style={{ marginTop: -6 }}>{tr("Шаблон дайын: бағасын жазып, керегін белгілеңіз. Бағасы жоқ пакет көрсетілмейді.", "Шаблон готов: укажите цену и отметьте нужное. Пакет без цены не показывается.")}</p>
+          {TIERS.map((t) => {
+            const d = pk[t];
+            const upd = (x: Partial<PkDraft>) => setPk({ ...pk, [t]: { ...d, ...x } });
+            const flip = (k: string) => upd({ features: d.features.includes(k) ? d.features.filter((y) => y !== k) : [...d.features, k] });
+            return (
+              <div key={t} className="pk" style={{ cursor: "default", marginBottom: 12 }}>
+                <div className="pk-top" style={{ alignItems: "center" }}>
+                  <span>{tr(...TIER_LABEL[t])}</span>
+                  <input className="input" style={{ maxWidth: 140, margin: 0 }} inputMode="numeric" placeholder={tr("баға ₸", "цена ₸")}
+                    value={d.price} onChange={(e) => upd({ price: e.target.value.replace(/[^\d]/g, "") })} />
+                </div>
+                <div className="small soft" style={{ marginTop: 10 }}>{tr("Ұзақтығы", "Длительность")}</div>
+                <div className="feat-pick">
+                  {MINUTES.map((m) => (
+                    <button type="button" key={m} className={`chip ${d.minutes === m ? "sel" : ""}`} onClick={() => upd({ minutes: d.minutes === m ? 0 : m })}>{m} {tr("мин", "мин")}</button>
+                  ))}
+                </div>
+                <div className="small soft" style={{ marginTop: 10 }}>{tr("Ішінде не бар (белгілеңіз)", "Что входит (отметьте)")}</div>
+                <div className="feat-pick">
+                  {FEATURES.map((f) => (
+                    <button type="button" key={f.key} className={`chip ${d.features.includes(f.key) ? "sel" : ""}`} onClick={() => flip(f.key)}>{f.icon} {tr(f.kk, f.ru)}</button>
+                  ))}
+                </div>
+                <textarea className="input" rows={2} maxLength={600} style={{ marginTop: 10 }} value={d.items}
+                  onChange={(e) => upd({ items: e.target.value })}
+                  placeholder={tr("Қосымша (міндетті емес): мысалы, жол ақысы бөлек", "Дополнительно (необязательно): например, дорога оплачивается отдельно")} />
               </div>
-              <textarea className="input" rows={3} maxLength={600} style={{ marginTop: 8 }} value={pk[t].items}
-                onChange={(e) => setPk({ ...pk, [t]: { ...pk[t], items: e.target.value } })}
-                placeholder={t === "basic"
-                  ? tr("Мысалы: 15 минут, сыйлық тапсыру, өлең", "Например: 15 минут, вручение подарков, стихи")
-                  : t === "pro" ? tr("Мысалы: 30 минут, ойындар, фото", "Например: 30 минут, игры, фото")
-                  : tr("Мысалы: 45 минут, Ақшақармен бірге, шоу, видео", "Например: 45 минут, со Снегурочкой, шоу, видео")} />
-            </div>
-          ))}
+            );
+          })}
+          {TIERS.some((t) => Number(pk[t].price) > 0) && (
+            <>
+              <div className="small soft" style={{ marginTop: 6 }}>{tr("Клиенттер былай көреді:", "Так видят клиенты:")}</div>
+              <div className="pk-list" style={{ marginTop: 8 }}>
+                {TIERS.filter((t) => Number(pk[t].price) > 0 && (pk[t].features.length || pk[t].items.trim())).map((t) => (
+                  <PackageCard key={t} p={{ tier: t, price: Number(pk[t].price), items: pk[t].items.trim(), minutes: pk[t].minutes || undefined, features: pk[t].features }} />
+                ))}
+              </div>
+            </>
+          )}
 
           <h2>{tr("Жұмыс күндері", "Рабочие дни")}</h2>
           <div className="chips">

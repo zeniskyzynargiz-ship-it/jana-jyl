@@ -1,6 +1,7 @@
 import { query } from "./db";
 import { AppError } from "./santa";
 import { secretToken } from "./codes";
+import { FEATURE_KEYS, MINUTES } from "./ayaz-ui";
 
 export const CITIES = [
   "Алматы", "Астана", "Шымкент", "Ақтөбе", "Қарағанды", "Тараз", "Өскемен", "Павлодар", "Атырау", "Семей",
@@ -8,7 +9,7 @@ export const CITIES = [
 ];
 export const TIERS = ["basic", "pro", "premium"] as const;
 export type Tier = (typeof TIERS)[number];
-export type Package = { tier: Tier; price: number; items: string };
+export type Package = { tier: Tier; price: number; items: string; minutes?: number; features?: string[] };
 const ROLES = ["ayaz", "aqshaqar", "duo"];
 
 const clean = (s: unknown, max: number) => String(s ?? "").replace(/[ \t]+/g, " ").trim().slice(0, max);
@@ -68,9 +69,11 @@ export async function savePerformer(userId: string, b: any) {
     const p = (Array.isArray(b?.packages) ? b.packages : []).find((x: any) => x?.tier === t);
     const price = Math.round(Number(String(p?.price ?? "").replace(/[^\d]/g, "")));
     const items = String(p?.items ?? "").trim().slice(0, 600);
-    if (price > 0 && items) packages.push({ tier: t, price, items });
+    const minutes = MINUTES.includes(Number(p?.minutes)) ? Number(p.minutes) : undefined;
+    const features = FEATURE_KEYS.filter((k) => Array.isArray(p?.features) && p.features.includes(k));
+    if (price > 0 && (items || features.length)) packages.push({ tier: t, price, items, minutes, features });
   }
-  if (!packages.length) throw new AppError(400, "Кемінде бір пакеттің бағасы мен ішіндегісін жазыңыз");
+  if (!packages.length) throw new AppError(400, "Кемінде бір пакеттің бағасын және ішіндегісін белгілеңіз");
 
   const dates = [...new Set((Array.isArray(b?.dates) ? b.dates : []).map(String).filter(isDay))].sort().slice(0, 14);
   if (!dates.length) throw new AppError(400, "Жұмыс күнін таңдаңыз");
@@ -186,6 +189,7 @@ export async function getBooking(token: string) {
     tier: r.tier, price: r.price, day: r.day, slot: r.slot, name: r.customer_name, address: r.address, note: r.note,
     status: r.status,
     items: (r.packages as Package[]).find((p) => p.tier === r.tier)?.items ?? "",
+    pkg: (r.packages as Package[]).find((p) => p.tier === r.tier) ?? { tier: r.tier, price: r.price, items: "" },
     performer: { id: r.performer_id, name: r.performer_name, phone: r.performer_phone, city: r.city, hasPhoto: r.has_photo },
   };
 }

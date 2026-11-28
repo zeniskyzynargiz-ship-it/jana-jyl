@@ -339,3 +339,13 @@ select.input option { background: #0d1a3a; color: #fff; }
 .booking.accepted { border-color: rgba(60, 207, 142, .6); }
 .booking.declined { opacity: .55; }
 form.card h2 { margin-top: 26px; }
+.pk-premium { background: linear-gradient(160deg, rgba(244, 207, 138, .14), rgba(5, 12, 30, .45) 60%); }
+.pk-min { margin-top: 6px; font-size: 14px; font-weight: 600; color: var(--ink); }
+.pk-feats { list-style: none; padding: 0; margin: 8px 0 0; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; font-size: 14px; color: var(--ink-soft); }
+.pk-feats li { display: flex; gap: 6px; align-items: baseline; }
+@media (max-width: 420px) { .pk-feats { grid-template-columns: 1fr; } }
+.feat-pick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.feat-pick .chip { min-height: 34px; font-size: 13px; padding: 0 10px; }
+.how-steps { display: grid; gap: 12px; counter-reset: s; padding: 0; margin: 0; }
+.how-steps li { list-style: none; padding: 12px 14px 12px 52px; position: relative; border-radius: 14px; border: 1px solid var(--line); background: rgba(5, 12, 30, .4); }
+.how-steps li::before { counter-increment: s; content: counter(s); position: absolute; left: 14px; top: 12px; width: 26px; height: 26px; border-radius: 50%; background: var(--red, #c8202f); color: #fff; font-weight: 700; display: grid; place-items: center; font-size: 14px; }

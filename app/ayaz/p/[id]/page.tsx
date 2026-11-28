@@ -7,11 +7,12 @@ import Icon from "@/components/Icon";
 import { api, tenge } from "@/lib/client";
 import { useLang, useTr } from "@/lib/lang";
 import { ROLE_LABEL, TIER_LABEL, fmtDay } from "@/lib/ayaz-ui";
+import PackageCard, { type Pkg } from "@/components/PackageCard";
 
 type Detail = {
   performer: {
     id: string; name: string; role: string; city: string; phone: string; about: string; hasPhoto: boolean;
-    packages: { tier: string; price: number; items: string }[]; dates: string[];
+    packages: Pkg[]; dates: string[];
   };
   slots: string[];
   taken: string[];
@@ -83,7 +84,10 @@ export default function PerformerPage({ params }: { params: Promise<{ id: string
       <div className="scene dim" />
       <Header />
       <main className="narrow" style={{ maxWidth: 640 }}>
-        <Link href="/ayaz" className="linkbtn">← {tr("Барлық орындаушылар", "Все исполнители")}</Link>
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+          <Link href="/ayaz" className="linkbtn">← {tr("Барлық орындаушылар", "Все исполнители")}</Link>
+          <Link href="/ayaz/how" className="linkbtn">{tr("Қалай жұмыс істейді?", "Как это работает?")}</Link>
+        </div>
         <div className="card" style={{ marginTop: 8 }}>
           <div className="perf-hero">
             <div className="perf-photo">
@@ -104,12 +108,7 @@ export default function PerformerPage({ params }: { params: Promise<{ id: string
         <form className="card" onSubmit={book}>
           <h2 style={{ marginTop: 0 }}>1. {tr("Пакетті таңдаңыз", "Выберите пакет")}</h2>
           <div className="pk-list">
-            {p.packages.map((x) => (
-              <button type="button" key={x.tier} className={`pk ${tier === x.tier ? "sel" : ""}`} onClick={() => setTier(x.tier)}>
-                <div className="pk-top"><span>{tr(...TIER_LABEL[x.tier])}</span><span className="gold">{tenge(x.price)}</span></div>
-                <div className="pk-items">{x.items}</div>
-              </button>
-            ))}
+            {p.packages.map((x) => <PackageCard key={x.tier} p={x} selected={tier === x.tier} onClick={() => setTier(x.tier)} />)}
           </div>
 
           <h2>2. {tr("Күнін таңдаңыз", "Выберите дату")}</h2>
