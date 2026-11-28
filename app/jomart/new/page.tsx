@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Header from "@/components/Header";
 import Icon from "@/components/Icon";
-import { api } from "@/lib/client";
+import { api, tenge } from "@/lib/client";
 import { useTr } from "@/lib/lang";
 import { toLocalInput } from "@/lib/jomart-ui";
 
@@ -71,7 +71,16 @@ export default function NewJomart() {
               <input id="mx" className="input" inputMode="numeric" value={max} onChange={(e) => setMax(e.target.value.replace(/\D/g, ""))} />
             </div>
           </div>
-          <p className="soft small">{tr("Жомарт адамдар шектен көп аудара алады, бірақ аздан кем аударуға болмайды.", "Щедрые могут перевести больше максимума, но не меньше минимума.")}</p>
+          {(() => {
+            const a = Number(min), b = Number(max);
+            const bad = a < 1000 ? tr("Ең аз сома 1 000 ₸-ден кем болмауы керек", "Минимум не меньше 1 000 ₸")
+              : b > 1_000_000 ? tr("Ең көп сома 1 000 000 ₸-ден аспауы керек", "Максимум не больше 1 000 000 ₸")
+              : b < a ? tr("Ең аз сома ең көп сомадан аспауы керек", "Минимум не может быть больше максимума")
+              : b > a * 10 ? tr(`Ең көп сома ең аз сомадан 10 еседен аспауы керек: ең көбі ${tenge(a * 10)}`, `Максимум не больше минимума в 10 раз: не больше ${tenge(a * 10)}`)
+              : "";
+            return bad ? <div className="hint-bad">{bad}</div>
+              : <p className="soft small">{tr(`Әркім ${tenge(a)} мен ${tenge(b)} аралығында аударады. Ереже: 1 000 ₸ – 1 000 000 ₸, ең көбі ең азынан 10 еседен аспайды.`, `Каждый переводит от ${tenge(a)} до ${tenge(b)}. Правило: 1 000 ₸ – 1 000 000 ₸, максимум не больше минимума в 10 раз.`)}</p>;
+          })()}
 
           <label className="f" htmlFor="mp">{tr("Ең көп қатысушы саны", "Максимум участников")}</label>
           <input id="mp" className="input" inputMode="numeric" value={maxPeople} onChange={(e) => setMaxPeople(e.target.value.replace(/\D/g, ""))} />
@@ -88,7 +97,7 @@ export default function NewJomart() {
           </label>
 
           {err && <div className="err">{err}</div>}
-          <button className="btn btn-red btn-block mt" disabled={busy}>
+          <button className="btn btn-red btn-block mt" disabled={busy || Number(min) < 1000 || Number(max) > 1_000_000 || Number(max) < Number(min) || Number(max) > Number(min) * 10}>
             {busy ? <span className="spin" /> : <Icon name="arrow" />} {tr("Ашу", "Создать")}
           </button>
         </form>

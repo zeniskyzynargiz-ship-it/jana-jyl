@@ -12,6 +12,9 @@ import { drawCycle } from "./draw";
  */
 
 export const BAN_DAYS = 90;
+export const MIN_AMOUNT = 1000;
+export const MAX_AMOUNT = 1_000_000;
+export const MAX_RATIO = 10;
 const MIN_MEMBERS = 3;
 type C = Pick<PoolClient, "query">;
 
@@ -164,7 +167,10 @@ export async function createJomart(userId: string, b: any) {
   if (!title) throw new AppError(400, "Атауын жазыңыз");
   const min = parseAmount(b?.minAmount);
   const max = parseAmount(b?.maxAmount);
-  if (!(min >= 100) || !(max >= min) || max > 1_000_000) throw new AppError(400, "Соманы дұрыс жазыңыз: ең азы ең көбінен аспауы керек");
+  if (!(min >= MIN_AMOUNT)) throw new AppError(400, "Ең аз сома 1 000 ₸-ден кем болмауы керек");
+  if (!(max <= MAX_AMOUNT)) throw new AppError(400, "Ең көп сома 1 000 000 ₸-ден аспауы керек");
+  if (!(max >= min)) throw new AppError(400, "Ең аз сома ең көп сомадан аспауы керек");
+  if (max > min * MAX_RATIO) throw new AppError(400, "Ең көп сома ең аз сомадан 10 еседен артық болмауы керек");
   const maxPeople = Math.round(Number(b?.maxPeople));
   if (!(maxPeople >= MIN_MEMBERS && maxPeople <= 1000)) throw new AppError(400, "Қатысушылар шегі 3-тен 1000-ға дейін болуы керек");
   const joinUntil = new Date(String(b?.joinUntil ?? ""));
@@ -222,7 +228,7 @@ async function messages(c: C, pairId: string, asGiver: boolean) {
 
 function pairState(p: Pair) {
   return {
-    pairId: String(p.id), amount: p.amount, sentAt: p.sent_at, confirmedAt: p.confirmed_at, disputedAt: p.disputed_at,
+    pairId: String(p.id), sentAt: p.sent_at, confirmedAt: p.confirmed_at, disputedAt: p.disputed_at,
     resolved: p.resolved, hasReceipt: !!p.receipt,
   };
 }
@@ -266,10 +272,9 @@ export async function viewJomart(code: string, userId: string | null, device: st
       stats = (
         await c.query(
           `SELECT count(*)::int AS pairs, count(sent_at)::int AS sent, count(confirmed_at)::int AS confirmed,
-                  coalesce(sum(amount) FILTER (WHERE confirmed_at IS NOT NULL), 0)::int AS total,
-                  count(*) FILTER (WHERE confirmed_at IS NOT NULL AND amount > $2)::int AS generous
+                  count(disputed_at)::int AS disputed
              FROM jm_pairs WHERE event_id = $1`,
-          [ev.id, ev.max_amount]
+          [ev.id]
         )
       ).rows[0];
       if (ev.status === "closed")
@@ -414,15 +419,13 @@ export async function markSent(code: string, userId: string, b: any) {
     if (ev.status !== "drawn") throw new AppError(400, "Аудару мерзімі өтіп кетті");
     const p = await myPair(c, ev, userId, "giver");
     if (p.confirmed_at) throw new AppError(400, "Алушы ақшаны алғанын растап қойған");
-    const amount = parseAmount(b?.amount);
-    if (!(amount >= ev.min_amount) || amount > 5_000_000) throw new AppError(400, `Сома кемінде ${ev.min_amount} ₸ болуы керек`);
     let receipt: string | null = p.receipt;
     if (typeof b?.receipt === "string" && b.receipt) {
       if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(b.receipt) || b.receipt.length > 600_000)
         throw new AppError(400, "Чек суреті тым үлкен не дұрыс емес");
       receipt = b.receipt;
     }
-    await c.query("UPDATE jm_pairs SET amount = $2, receipt = $3, sent_at = now(), disputed_at = NULL WHERE id = $1", [p.id, amount, receipt]);
+    await c.query("UPDATE jm_pairs SET receipt = $2, sent_at = now(), disputed_at = NULL WHERE id = $1", [p.id, receipt]);
     return { ok: true };
   });
 }

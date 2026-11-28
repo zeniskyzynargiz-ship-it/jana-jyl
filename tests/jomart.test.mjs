@@ -54,7 +54,12 @@ test("jomart: approve, cap, draw without self-pairs, send/confirm, dispute, pena
   try {
     const org = await user("Ұйымдастырушы");
     assert.equal((await client()("/api/jomart", "POST", { title: "x" })).status, 401);
-    assert.equal((await org("/api/jomart", "POST", { title: "T", minAmount: 1000, maxAmount: 500, maxPeople: 5, joinUntil: inHours(1), payUntil: inHours(3) })).status, 400);
+    const mkRange = (minAmount, maxAmount) => org("/api/jomart", "POST", { title: "T", minAmount, maxAmount, maxPeople: 5, joinUntil: inHours(1), payUntil: inHours(3) });
+    assert.equal((await mkRange(1000, 500)).status, 400, "min > max");
+    assert.equal((await mkRange(500, 5000)).status, 400, "min below 1000");
+    assert.equal((await mkRange(1000, 10001)).status, 400, "more than 10x");
+    assert.equal((await mkRange(200000, 1000001)).status, 400, "above 1 000 000");
+    assert.equal((await mkRange(100000, 1000000)).status, 200, "exactly 10x is fine");
     const cr = await org("/api/jomart", "POST", { title: "Threads Санта", minAmount: 1000, maxAmount: 10000, maxPeople: 4, joinUntil: inHours(1), payUntil: inHours(3) });
     assert.equal(cr.status, 200);
     const C = cr.data.code;
@@ -114,13 +119,13 @@ test("jomart: approve, cap, draw without self-pairs, send/confirm, dispute, pena
     const g0 = views[0];
     const r0 = people.find((p) => p.info.name === g0.give.receiver.name);
     assert.equal((await r0.u(`/api/jomart/${C}/received`, "POST", { ok: true })).status, 400, "cannot confirm before sent");
-    assert.equal((await people[0].u(`/api/jomart/${C}/sent`, "POST", { amount: 500 })).status, 400, "below minimum");
-    assert.equal((await people[0].u(`/api/jomart/${C}/sent`, "POST", { amount: "15 000" })).status, 200);
+    assert.equal((await people[0].u(`/api/jomart/${C}/sent`, "POST", {})).status, 200);
     // anonymous chat both ways
     assert.equal((await people[0].u(`/api/jomart/${C}/message`, "POST", { side: "give", text: "Аудардым, растаңызшы" })).status, 200);
     assert.equal((await r0.u(`/api/jomart/${C}/message`, "POST", { side: "get", text: "Рахмет!" })).status, 200);
     const rv = (await r0.u(`/api/jomart/${C}`)).data;
-    assert.equal(rv.get.amount, 15000);
+    assert.ok(rv.get.sentAt);
+    assert.ok(!("amount" in rv.get), "amount is never shown");
     assert.deepEqual(rv.get.messages.map((m) => [m.mine, m.text]), [[false, "Аудардым, растаңызшы"], [true, "Рахмет!"]]);
     assert.ok(!JSON.stringify(rv.get).includes(people[0].info.name), "receiver does not learn who the Santa is");
     assert.equal((await r0.u(`/api/jomart/${C}/received`, "POST", { ok: true })).status, 200);
@@ -130,20 +135,19 @@ test("jomart: approve, cap, draw without self-pairs, send/confirm, dispute, pena
 
     // giver 1 claims sent, receiver disputes, organizer sees the dispute and rules "paid"
     const r1 = people.find((p) => p.info.name === views[1].give.receiver.name);
-    await people[1].u(`/api/jomart/${C}/sent`, "POST", { amount: 2000 });
+    await people[1].u(`/api/jomart/${C}/sent`, "POST", {});
     assert.equal((await r1.u(`/api/jomart/${C}/received`, "POST", { ok: false })).status, 200);
     const d = (await org(`/api/jomart/${C}`)).data.owner.disputes;
     assert.equal(d.length, 1);
     assert.equal((await org(`/api/jomart/${C}/resolve/${d[0].pairId}`, "POST", { decision: "paid" })).status, 200);
 
     // giver 2 sends nothing; giver 3 sends but receiver never confirms
-    await people[3].u(`/api/jomart/${C}/sent`, "POST", { amount: 1000 });
+    await people[3].u(`/api/jomart/${C}/sent`, "POST", {});
     await db.query("UPDATE jm_events SET pay_until = now() - interval '1 minute' WHERE code = $1", [C]);
     const closed = (await org(`/api/jomart/${C}`)).data;
     assert.equal(closed.event.status, "closed");
     assert.deepEqual(closed.unpaid, [`U2 (@u2_kz)`]);
     assert.equal(closed.stats.confirmed, 2);
-    assert.equal(closed.stats.generous, 1);
     assert.equal(closed.owner.disputes.length, 1, "unconfirmed transfer waits for the organizer");
     const left = (await db.query("SELECT count(*)::int AS n FROM jm_members m JOIN jm_events e ON e.id = m.event_id WHERE e.code = $1 AND m.card_enc IS NOT NULL", [C])).rows[0].n;
     assert.equal(left, 0, "card numbers wiped after the event");

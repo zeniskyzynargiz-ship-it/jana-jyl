@@ -11,7 +11,7 @@ import { resizeImage } from "@/lib/image";
 
 type Msg = { mine: boolean; text: string; at: string };
 type PairState = {
-  pairId: string; amount: number | null; sentAt: string | null; confirmedAt: string | null; disputedAt: string | null;
+  pairId: string; sentAt: string | null; confirmedAt: string | null; disputedAt: string | null;
   resolved: string | null; hasReceipt: boolean; messages: Msg[];
 };
 type Row = { id: string; name: string; threads: string | null; phone: string; last4: string; done: number };
@@ -24,7 +24,7 @@ type View = {
   banned: string | null;
   give: (PairState & { receiver: { name: string; threads: string | null; last4: string; card: string | null } }) | null;
   get: PairState | null;
-  stats: { pairs: number; sent: number; confirmed: number; total: number; generous: number } | null;
+  stats: { pairs: number; sent: number; confirmed: number; disputed: number } | null;
   unpaid: string[];
   owner: { pending: Row[]; approved: Row[]; disputes: (PairState & { giver: string; receiver: string })[]; notSent: string[] } | null;
 };
@@ -73,14 +73,12 @@ export default function JomartPage({ params }: { params: Promise<{ code: string 
   const [card, setCard] = useState("");
   const [agree, setAgree] = useState(false);
   // send form
-  const [amount, setAmount] = useState("");
   const [receipt, setReceipt] = useState<string | null>(null);
   const [cap, setCap] = useState("");
 
   const load = useCallback(() => {
     api<View>(`/api/jomart/${code}`).then((d) => {
       setV(d);
-      setAmount((a) => a || String(d.event.minAmount));
       setCap((c) => c || String(d.event.maxPeople));
     }).catch((e) => setMissing(e.message));
   }, [code]);
@@ -185,8 +183,8 @@ export default function JomartPage({ params }: { params: Promise<{ code: string 
             </p>
             <label style={{ display: "flex", gap: 10, alignItems: "flex-start", marginTop: 10 }}>
               <input type="checkbox" checked={agree} onChange={(x) => setAgree(x.target.checked)} style={{ marginTop: 4 }} />
-              <span className="small">{tr(`Ережемен келісемін: ${fmtWhen(e.payUntil, lang)} дейін кемінде ${tenge(e.minAmount)} аудармасам, 90 күнге бұғатталамын.`,
-                                          `Согласен с правилами: если до ${fmtWhen(e.payUntil, lang)} не переведу минимум ${tenge(e.minAmount)}, меня заблокируют на 90 дней.`)}</span>
+              <span className="small">{tr(`Ережемен келісемін: ${fmtWhen(e.payUntil, lang)} дейін ${tenge(e.minAmount)} – ${tenge(e.maxAmount)} аралығында аудармасам, 90 күнге бұғатталамын. Сома осы аралықта болса, алушы «аз жібердің» деп шағымдана алмайды.`,
+                                          `Согласен с правилами: если до ${fmtWhen(e.payUntil, lang)} не переведу сумму от ${tenge(e.minAmount)} до ${tenge(e.maxAmount)}, меня заблокируют на 90 дней. Если сумма в этих пределах, получатель не может жаловаться, что мало.`)}</span>
             </label>
             {err && <div className="err">{err}</div>}
             <button className="btn btn-red btn-block mt" disabled={busy || !agree || card.replace(/\D/g, "").length !== 16}>
@@ -229,25 +227,26 @@ export default function JomartPage({ params }: { params: Promise<{ code: string 
           ) : <p className="small soft">{tr("Карта", "Карта")} •••• {v.give.receiver.last4}</p>}
 
           {v.give.confirmedAt ? (
-            <div className="booking accepted"><b>✅ {tr(`Алушы ${tenge(v.give.amount ?? 0)} түскенін растады. Рахмет, жомарт Санта!`, `Получатель подтвердил ${tenge(v.give.amount ?? 0)}. Спасибо, щедрый Санта!`)}</b></div>
+            <div className="booking accepted"><b>✅ {tr("Алушы ақша түскенін растады. Рахмет, жомарт Санта!", "Получатель подтвердил, что деньги пришли. Спасибо, щедрый Санта!")}</b></div>
           ) : v.give.resolved === "unpaid" ? (
             <div className="err">{tr("Аударым есептелмеді. Сіз 90 күнге бұғатталдыңыз.", "Перевод не засчитан. Вы заблокированы на 90 дней.")}</div>
           ) : e.status === "drawn" ? (
             <>
-              {v.give.sentAt && !v.give.disputedAt && <div className="note">⏳ {tr(`Сіз ${tenge(v.give.amount ?? 0)} аудардым дедіңіз. Алушы растауын күтіңіз, қажет болса төменде хат жазыңыз.`, `Вы отметили перевод ${tenge(v.give.amount ?? 0)}. Ждите подтверждения получателя, при необходимости напишите ниже.`)}</div>}
-              {v.give.disputedAt && <div className="err">{tr("Алушы ақша түспеді дейді. Тексеріп, қайта аударыңыз не чек жіберіңіз. Ұйымдастырушы да көреді.", "Получатель пишет, что деньги не пришли. Проверьте, переведите снова или приложите чек. Организатор тоже это видит.")}</div>}
+              {v.give.sentAt && !v.give.disputedAt && <div className="note">⏳ {tr("Сіз «Жібердім» бастыңыз. Алушы растауын күтіңіз, қажет болса төменде хат жазыңыз.", "Вы нажали «Отправил». Ждите подтверждения получателя, при необходимости напишите ниже.")}</div>}
+              {v.give.disputedAt && <div className="err">{tr("Алушы ақша келмеді дейді. Хатын оқып, аударымды тексеріңіз. Қажет болса чек қосып, қайта «Жібердім» басыңыз. Ұйымдастырушы да көреді.", "Получатель пишет, что деньги не пришли. Прочитайте сообщение и проверьте перевод. При необходимости приложите чек и снова нажмите «Отправил». Организатор тоже это видит.")}</div>}
               {(!v.give.sentAt || v.give.disputedAt) && (
-                <form onSubmit={async (x) => { x.preventDefault(); if (await act(`/api/jomart/${e.code}/sent`, { amount, receipt })) setReceipt(null); }}>
-                  <label className="f" htmlFor="am">{tr("Қанша аудардыңыз, ₸", "Сколько перевели, ₸")}</label>
-                  <input id="am" className="input" inputMode="numeric" value={amount} onChange={(x) => setAmount(x.target.value.replace(/\D/g, ""))} />
-                  {Number(amount) > e.maxAmount && <div className="small gold" style={{ marginTop: 4 }}>✨ {tr("Жомарт Санта! Шектен көп аударып жатырсыз.", "Щедрый Санта! Вы переводите больше лимита.")}</div>}
+                <form onSubmit={async (x) => { x.preventDefault(); if (await act(`/api/jomart/${e.code}/sent`, { receipt })) setReceipt(null); }}>
+                  <div className="note">
+                    {tr(`${tenge(e.minAmount)} мен ${tenge(e.maxAmount)} аралығында кез келген соманы аударыңыз. Сома ешкімге көрсетілмейді. Kaspi аударымының хабарламасына «Жомарт Санта» деп жазыңыз, алушы сізден екенін түсінеді.`,
+                        `Переведите любую сумму от ${tenge(e.minAmount)} до ${tenge(e.maxAmount)}. Сумма никому не показывается. В сообщении к переводу Kaspi напишите «Щедрый Санта», чтобы получатель понял, от кого перевод.`)}
+                  </div>
                   <label className="btn btn-ghost btn-sm" style={{ cursor: "pointer", marginTop: 10 }}>
                     🧾 {receipt ? tr("Чек қосылды ✓", "Чек добавлен ✓") : tr("Чек суретін қосу (міндетті емес)", "Добавить фото чека (необязательно)")}
                     <input type="file" accept="image/*" hidden onChange={pickReceipt} />
                   </label>
                   {err && <div className="err">{err}</div>}
-                  <button className="btn btn-red btn-block mt" disabled={busy || Number(amount) < e.minAmount}>
-                    {busy ? <span className="spin" /> : <Icon name="check" />} {tr("Аудардым", "Я перевёл")}
+                  <button className="btn btn-red btn-block mt" disabled={busy}>
+                    {busy ? <span className="spin" /> : <Icon name="check" />} {tr("Жібердім", "Отправил")}
                   </button>
                 </form>
               )}
@@ -264,17 +263,17 @@ export default function JomartPage({ params }: { params: Promise<{ code: string 
           {!v.get.sentAt ? (
             <p className="soft small">{tr("Сантаңыз әлі аударғанын белгілеген жоқ.", "Ваш Санта ещё не отметил перевод.")}</p>
           ) : v.get.confirmedAt ? (
-            <div className="booking accepted"><b>✅ {tr(`${tenge(v.get.amount ?? 0)} түскенін растадыңыз`, `Вы подтвердили получение ${tenge(v.get.amount ?? 0)}`)}</b></div>
+            <div className="booking accepted"><b>✅ {tr("Ақша түскенін растадыңыз", "Вы подтвердили, что деньги пришли")}</b></div>
           ) : (
             <>
               <div className="note">
-                💸 {tr(`Сантаңыз ${tenge(v.get.amount ?? 0)} аудардым дейді. Kaspi-ді тексеріңіз.`, `Ваш Санта пишет, что перевёл ${tenge(v.get.amount ?? 0)}. Проверьте Kaspi.`)}
+                💸 {tr("Сантаңыз «Жібердім» басты. Kaspi-ді тексеріңіз: хабарламасында «Жомарт Санта» деп тұруы керек.", "Ваш Санта нажал «Отправил». Проверьте Kaspi: в сообщении к переводу должно быть «Щедрый Санта».")}
                 {v.get.hasReceipt && <div style={{ marginTop: 6 }}><a href={`/api/jomart/${e.code}/receipt/${v.get.pairId}`} target="_blank" rel="noopener noreferrer">🧾 {tr("Чекті көру", "Посмотреть чек")}</a></div>}
               </div>
-              {v.get.disputedAt && <p className="small soft">{tr("Сіз «түскен жоқ» дедіңіз. Ақша түссе, растаңыз.", "Вы отметили «не пришло». Если деньги придут, подтвердите.")}</p>}
+              {v.get.disputedAt && <p className="small soft">{tr("Сіз «Келмеді» дедіңіз. Төменде Сантаңызға хат жазыңыз. Ақша түссе, «Қабылдадым» басыңыз.", "Вы отметили «Не пришло». Напишите своему Санте ниже. Когда деньги придут, нажмите «Получил».")}</p>}
               <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
-                <button type="button" className="btn btn-red" disabled={busy} onClick={() => act(`/api/jomart/${e.code}/received`, { ok: true })}><Icon name="check" /> {tr("Иә, түсті", "Да, пришло")}</button>
-                {!v.get.disputedAt && <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => act(`/api/jomart/${e.code}/received`, { ok: false })}>{tr("Түскен жоқ", "Не пришло")}</button>}
+                <button type="button" className="btn btn-red" disabled={busy} onClick={() => act(`/api/jomart/${e.code}/received`, { ok: true })}><Icon name="check" /> {tr("Қабылдадым", "Получил")}</button>
+                {!v.get.disputedAt && <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => act(`/api/jomart/${e.code}/received`, { ok: false })}>{tr("Келмеді", "Не пришло")}</button>}
               </div>
               {err && !v.give && <div className="err">{err}</div>}
             </>
@@ -289,8 +288,8 @@ export default function JomartPage({ params }: { params: Promise<{ code: string 
           <div className="jm-facts">
             <div><span>{tr("Аударды", "Перевели")}</span><b>{v.stats.sent} / {v.stats.pairs}</b></div>
             <div><span>{tr("Расталды", "Подтверждено")}</span><b>{v.stats.confirmed}</b></div>
-            <div><span>{tr("Жалпы сома", "Общая сумма")}</span><b className="gold">{tenge(v.stats.total)}</b></div>
-            <div><span>{tr("Жомарт Санталар", "Щедрые Санты")}</span><b>✨ {v.stats.generous}</b></div>
+            <div><span>{tr("Қатысушы", "Участников")}</span><b>{v.stats.pairs}</b></div>
+            <div><span>{tr("Даулы", "Спорные")}</span><b>{v.stats.disputed}</b></div>
           </div>
           {v.unpaid.length > 0 && (
             <div className="err" style={{ marginTop: 12 }}>
@@ -357,8 +356,8 @@ export default function JomartPage({ params }: { params: Promise<{ code: string 
               {v.owner.disputes.length === 0 && <p className="soft small">{tr("Дау жоқ.", "Споров нет.")}</p>}
               {v.owner.disputes.map((d) => (
                 <div key={d.pairId} className="booking new">
-                  <div className="small">{d.giver} → {d.receiver}: <b>{tenge(d.amount ?? 0)}</b></div>
-                  <div className="small soft">{d.disputedAt ? tr("Алушы «түскен жоқ» дейді", "Получатель пишет «не пришло»") : tr("Алушы растамады", "Получатель не подтвердил")}</div>
+                  <div className="small">{d.giver} → {d.receiver}</div>
+                  <div className="small soft">{d.disputedAt ? tr("Алушы «Келмеді» дейді", "Получатель пишет «Не пришло»") : tr("Алушы растамады", "Получатель не подтвердил")}</div>
                   {d.hasReceipt && <a className="small" href={`/api/jomart/${e.code}/receipt/${d.pairId}`} target="_blank" rel="noopener noreferrer">🧾 {tr("Чекті көру", "Посмотреть чек")}</a>}
                   <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
                     <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => act(`/api/jomart/${e.code}/resolve/${d.pairId}`, { decision: "paid" })}>{tr("Аударған", "Перевёл")}</button>
