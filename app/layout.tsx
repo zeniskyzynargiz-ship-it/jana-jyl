@@ -7,9 +7,11 @@ import { serverLang } from "@/lib/lang-server";
 export const metadata: Metadata = {
   title: "Jaña Jyl Party — Құпия Санта",
   description: "Онлайн Құпия Санта: шақыру сілтемесі, тілектер тізімі және жеребе. Алыстағы достарыңызбен бірге.",
+  icons: { icon: "/icon-192.png", apple: "/apple-icon.png" },
+  appleWebApp: { capable: true, title: "Jaña Jyl", statusBarStyle: "black-translucent" },
 };
 
-export const viewport: Viewport = { themeColor: "#0b1630", width: "device-width", initialScale: 1 };
+export const viewport: Viewport = { themeColor: "#0b1630", width: "device-width", initialScale: 1, viewportFit: "cover" };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const lang = await serverLang();
