@@ -5,6 +5,8 @@ import { AppError } from "./santa";
 import { inviteCode } from "./codes";
 import { drawCycle } from "./draw";
 import { chargeJoin, planOf, refundJoins } from "./billing";
+import { notify } from "./notify";
+import { rewardTrust, starsFrom } from "./trust";
 
 /**
  * Жомарт Санта: an open Secret Santa where members send each other money to a bank card.
@@ -16,6 +18,8 @@ export const BAN_DAYS = 90;
 export const MIN_AMOUNT = 1000;
 export const MAX_AMOUNT = 1_000_000;
 export const MAX_RATIO = 10;
+export const MAX_JOIN_DAYS = 3;
+export const MAX_PAY_DAYS = 3;
 const MIN_MEMBERS = 3;
 type C = Pick<PoolClient, "query">;
 
@@ -98,6 +102,8 @@ async function banMember(c: C, m: Mem, eventId: string, reason: string) {
      VALUES ($1,$2,$3,$4,$5,$6, now() + make_interval(days => $7))`,
     [m.user_id, m.phone, m.card_hash, m.device, eventId, reason, BAN_DAYS]
   );
+  const ev = (await c.query("SELECT code, title FROM jm_events WHERE id = $1", [eventId])).rows[0];
+  await notify(c, [m.user_id], "jm_banned", ev?.code ?? null, ev?.title ?? null);
 }
 
 // ---------- lifecycle ----------
@@ -106,6 +112,7 @@ async function runDraw(c: C, ev: Ev) {
   const ms = (await c.query("SELECT id FROM jm_members WHERE event_id = $1 AND status = 'approved' ORDER BY id", [ev.id])).rows;
   if (ms.length < MIN_MEMBERS) {
     await c.query("UPDATE jm_events SET status = 'cancelled' WHERE id = $1", [ev.id]);
+    await notifyMembers(c, ev, "jm_cancelled", "status IN ('pending', 'approved')");
     await refundJoins(c, "event_id = $1 AND status IN ('pending', 'approved')", [ev.id]);
     await c.query("UPDATE jm_members SET card_enc = NULL WHERE event_id = $1", [ev.id]);
     ev.status = "cancelled";
@@ -118,6 +125,17 @@ async function runDraw(c: C, ev: Ev) {
   await c.query("UPDATE jm_members SET status = 'rejected', card_enc = NULL WHERE event_id = $1 AND status = 'pending'", [ev.id]);
   await c.query("UPDATE jm_events SET status = 'drawn', drawn_at = now() WHERE id = $1", [ev.id]);
   ev.status = "drawn";
+  await notifyMembers(c, ev, "jm_drawn", "status = 'approved'");
+}
+
+async function notifyMembers(c: C, ev: Ev, kind: string, where: string) {
+  const ids = (await c.query(`SELECT user_id FROM jm_members WHERE event_id = $1 AND ${where}`, [ev.id])).rows.map((r: any) => r.user_id);
+  await notify(c, ids, kind, ev.code, ev.title);
+}
+
+async function pairUsers(c: C, p: Pair) {
+  const r = (await c.query("SELECT g.user_id AS giver, r.user_id AS receiver FROM jm_members g, jm_members r WHERE g.id = $1 AND r.id = $2", [p.giver_id, p.receiver_id])).rows[0];
+  return { giver: String(r.giver), receiver: String(r.receiver) };
 }
 
 async function closeEvent(c: C, ev: Ev) {
@@ -179,10 +197,10 @@ export async function createJomart(userId: string, b: any) {
   const joinUntil = new Date(String(b?.joinUntil ?? ""));
   const payUntil = new Date(String(b?.payUntil ?? ""));
   const now = Date.now();
-  if (isNaN(+joinUntil) || +joinUntil < now + 5 * 60_000 || +joinUntil > now + 60 * 86400_000)
-    throw new AppError(400, "Тіркелу мерзімі кемінде 5 минуттан кейін, 60 күннен ерте болуы керек");
-  if (isNaN(+payUntil) || +payUntil < +joinUntil + 3600_000 || +payUntil > +joinUntil + 14 * 86400_000)
-    throw new AppError(400, "Аудару мерзімі жеребеден кемінде 1 сағат, ең көбі 14 күн кейін болуы керек");
+  if (isNaN(+joinUntil) || +joinUntil < now + 30 * 60_000 || +joinUntil > now + MAX_JOIN_DAYS * 86400_000 + 3600_000)
+    throw new AppError(400, "Тіркелу ұзақтығы 30 минуттан 3 күнге дейін болуы керек");
+  if (isNaN(+payUntil) || +payUntil < +joinUntil + 6 * 3600_000 || +payUntil > +joinUntil + MAX_PAY_DAYS * 86400_000 + 3600_000)
+    throw new AppError(400, "Аудару уақыты жеребеден кейін 6 сағаттан 3 күнге дейін болуы керек");
   const about = clean(b?.about, 600) || null;
   const listed = b?.listed !== false;
   for (let i = 0; i < 5; i++) {
@@ -295,12 +313,13 @@ export async function viewJomart(code: string, userId: string | null, device: st
       const ms = (
         await c.query(
           `SELECT m.*, (SELECT count(*)::int FROM jm_pairs p JOIN jm_members x ON x.id = p.giver_id
-                          WHERE x.user_id = m.user_id AND p.confirmed_at IS NOT NULL AND p.event_id <> m.event_id) AS done
+                          WHERE x.user_id = m.user_id AND p.confirmed_at IS NOT NULL AND p.event_id <> m.event_id) AS done,
+                  (SELECT count(*)::int FROM jm_bans b WHERE b.user_id = m.user_id) AS bans
              FROM jm_members m WHERE m.event_id = $1 AND m.status IN ('pending', 'approved') ORDER BY m.id`,
           [ev.id]
         )
       ).rows;
-      const row = (m: any) => ({ id: String(m.id), name: m.name, threads: m.threads, phone: maskPhone(m.phone), last4: m.card_last4, done: m.done });
+      const row = (m: any) => ({ id: String(m.id), name: m.name, threads: m.threads, phone: maskPhone(m.phone), last4: m.card_last4, done: m.done, stars: starsFrom(m.done, m.bans), bans: m.bans });
       const disputes = (
         await c.query(
           `SELECT p.*, g.name AS giver_name, g.threads AS giver_threads, r.name AS receiver_name, r.threads AS receiver_threads
@@ -397,6 +416,7 @@ export async function joinJomart(code: string, userId: string, device: string, b
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
         vals
       );
+    if (status === "pending" && !active) await notify(c, [ev.owner_id], "jm_request", ev.code, ev.title);
     return { ok: true, status };
   });
 }
@@ -434,6 +454,7 @@ export async function markSent(code: string, userId: string, b: any) {
       receipt = b.receipt;
     }
     await c.query("UPDATE jm_pairs SET receipt = $2, sent_at = now(), disputed_at = NULL WHERE id = $1", [p.id, receipt]);
+    await notify(c, [(await pairUsers(c, p)).receiver], "jm_sent", ev.code, ev.title);
     return { ok: true };
   });
 }
@@ -445,9 +466,17 @@ export async function markReceived(code: string, userId: string, b: any) {
     const p = await myPair(c, ev, userId, "receiver");
     if (!p.sent_at) throw new AppError(400, "Сантаңыз әлі аударғанын белгілеген жоқ");
     if (p.resolved === "unpaid") throw new AppError(400, "Бұл аударым бойынша шешім шығарылған");
-    if (b?.ok === true) await c.query("UPDATE jm_pairs SET confirmed_at = now(), disputed_at = NULL, resolved = COALESCE(resolved, 'paid') WHERE id = $1", [p.id]);
-    else if (b?.ok === false && !p.confirmed_at) await c.query("UPDATE jm_pairs SET disputed_at = now() WHERE id = $1", [p.id]);
-    else throw new AppError(400, "Қате әрекет");
+    const who = await pairUsers(c, p);
+    if (b?.ok === true) {
+      if (p.confirmed_at) return { ok: true };
+      await c.query("UPDATE jm_pairs SET confirmed_at = now(), disputed_at = NULL, resolved = COALESCE(resolved, 'paid') WHERE id = $1", [p.id]);
+      await notify(c, [who.giver], "jm_confirmed", ev.code, ev.title);
+      await rewardTrust(c, who.giver);
+    } else if (b?.ok === false && !p.confirmed_at) {
+      await c.query("UPDATE jm_pairs SET disputed_at = now() WHERE id = $1", [p.id]);
+      await notify(c, [who.giver], "jm_disputed", ev.code, ev.title);
+      await notify(c, [ev.owner_id], "jm_dispute_owner", ev.code, ev.title);
+    } else throw new AppError(400, "Қате әрекет");
     return { ok: true };
   });
 }
@@ -469,6 +498,8 @@ export async function sendMessage(code: string, userId: string, b: any) {
     const n = (await c.query("SELECT count(*)::int AS n FROM jm_messages WHERE pair_id = $1 AND created_at > now() - interval '1 hour'", [p.id])).rows[0].n;
     if (n >= 40) throw new AppError(429, "Хат тым көп. Сәлден соң жазыңыз.");
     await c.query("INSERT INTO jm_messages (pair_id, from_giver, text, image) VALUES ($1,$2,$3,$4)", [p.id, side === "giver", text, image]);
+    const who = await pairUsers(c, p);
+    await notify(c, [side === "giver" ? who.receiver : who.giver], "jm_message", ev.code, ev.title);
     return { ok: true };
   });
 }
@@ -517,9 +548,11 @@ export async function moderate(code: string, userId: string, memberId: string, a
       if (await banUntil(c, { userId: m.user_id, phone: m.phone, cardHash: m.card_hash, device: m.device }))
         throw new AppError(400, "Бұл адам бұғатталған");
       await c.query("UPDATE jm_members SET status = 'approved' WHERE id = $1", [m.id]);
+      await notify(c, [m.user_id], "jm_approved", ev.code, ev.title);
     } else if (action === "reject") {
       await refundJoins(c, "id = $1", [m.id]);
       await c.query("UPDATE jm_members SET status = 'rejected', card_enc = NULL WHERE id = $1", [m.id]);
+      await notify(c, [m.user_id], "jm_rejected", ev.code, ev.title);
     } else throw new AppError(400, "Қате әрекет");
     return { ok: true };
   });
@@ -555,6 +588,7 @@ export async function cancelJomart(code: string, userId: string) {
     const ev = await ownerEvent(c, code, userId);
     if (ev.status !== "open") throw new AppError(400, "Жеребе тартылғаннан кейін тоқтатуға болмайды");
     await c.query("UPDATE jm_events SET status = 'cancelled' WHERE id = $1", [ev.id]);
+    await notifyMembers(c, ev, "jm_cancelled", "status IN ('pending', 'approved') AND user_id <> " + Number(ev.owner_id));
     await refundJoins(c, "event_id = $1 AND status IN ('pending', 'approved')", [ev.id]);
     await c.query("UPDATE jm_members SET card_enc = NULL WHERE event_id = $1", [ev.id]);
     return { ok: true };
@@ -570,6 +604,9 @@ export async function resolvePair(code: string, userId: string, pairId: string, 
     if (p.resolved) throw new AppError(400, "Шешім шығарылып қойған");
     if (decision === "paid") {
       await c.query("UPDATE jm_pairs SET resolved = 'paid', confirmed_at = now(), disputed_at = NULL WHERE id = $1", [p.id]);
+      const who = await pairUsers(c, p);
+      await notify(c, [who.giver], "jm_confirmed", ev.code, ev.title);
+      await rewardTrust(c, who.giver);
     } else if (decision === "unpaid") {
       const g = (await c.query("SELECT * FROM jm_members WHERE id = $1", [p.giver_id])).rows[0] as Mem;
       await banMember(c, g, ev.id, "organizer_unpaid");

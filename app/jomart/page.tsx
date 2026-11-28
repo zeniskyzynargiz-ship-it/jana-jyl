@@ -7,6 +7,7 @@ import { api, tenge } from "@/lib/client";
 import { useLang, useTr } from "@/lib/lang";
 import { fmtWhen } from "@/lib/jomart-ui";
 import JomartRules from "@/components/JomartRules";
+import Stars from "@/components/Stars";
 
 type Open = { code: string; title: string; minAmount: number; maxAmount: number; maxPeople: number; joinUntil: string; approved: number };
 type Mine = { code: string; title: string; status: string; joinUntil: string; payUntil: string; owner: boolean };
@@ -15,7 +16,11 @@ export default function JomartHome() {
   const tr = useTr();
   const { lang } = useLang();
   const [data, setData] = useState<{ open: Open[]; mine: Mine[] } | null>(null);
-  useEffect(() => { api<any>("/api/jomart").then(setData).catch(() => setData({ open: [], mine: [] })); }, []);
+  const [trust, setTrust] = useState<{ ok: number; bans: number; stars: number; points: number; next: number | null } | null>(null);
+  useEffect(() => {
+    api<any>("/api/jomart").then(setData).catch(() => setData({ open: [], mine: [] }));
+    api<any>("/api/billing").then((d) => setTrust(d.trust)).catch(() => {});
+  }, []);
 
   const statusLabel = (s: string) =>
     ({ open: tr("Тіркелу жүріп жатыр", "Идёт регистрация"), drawn: tr("Аудару кезеңі", "Время переводов"), closed: tr("Аяқталды", "Завершён"), cancelled: tr("Тоқтатылды", "Отменён") })[s] ?? s;
@@ -35,6 +40,23 @@ export default function JomartHome() {
           <div className="actions" style={{ marginTop: 12 }}>
             <Link href="/jomart/new" className="btn btn-red"><Icon name="plus" /> {tr("Жомарт Санта ашу", "Создать Щедрого Санту")}</Link>
           </div>
+        </div>
+
+        <div className="card">
+          <h2 style={{ marginTop: 0 }}>{tr("Сенім статусы", "Статус доверия")}</h2>
+          {trust && (
+            <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap", marginBottom: 10 }}>
+              <Stars n={trust.stars} size={30} />
+              <div className="small">
+                <b>{trust.points} {tr("ұпай", "очков")}</b> · {tr(`${trust.ok} адал аударым`, `${trust.ok} честных переводов`)}
+                {trust.next && <div className="soft">{tr(`Келесі жұлдызға дейін: ${trust.next - trust.ok} аударым`, `До следующей звезды: ${trust.next - trust.ok} перевод(а)`)}</div>}
+              </div>
+            </div>
+          )}
+          <p className="soft small" style={{ margin: 0 }}>
+            {tr("Әр адал аударым +10 ұпай береді. Жұлдыздар: 1, 3, 6, 10 және 15 аударымда. Әр жаңа жұлдызға сыйлық: 1 тегін қосылу 🎁. Ұйымдастырушылар өтінішті қабылдағанда сіздің жұлдызыңызды көреді. Мерзімінде аудармаса, 2 жұлдыз мен 30 ұпай кетеді.",
+                "Каждый честный перевод даёт +10 очков. Звёзды: за 1, 3, 6, 10 и 15 переводов. За каждую новую звезду подарок: 1 бесплатное участие 🎁. Организаторы видят ваши звёзды, когда рассматривают заявку. Если не перевести в срок, теряется 2 звезды и 30 очков.")}
+          </p>
         </div>
 
         {data && data.mine.length > 0 && (

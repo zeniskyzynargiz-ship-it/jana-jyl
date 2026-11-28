@@ -22,8 +22,8 @@ export default function NewJomart() {
   const [min, setMin] = useState("1000");
   const [max, setMax] = useState("10000");
   const [maxPeople, setMaxPeople] = useState("50");
-  const [joinUntil, setJoinUntil] = useState(at(3, 20));
-  const [payUntil, setPayUntil] = useState(at(5, 20));
+  const [joinUntil, setJoinUntil] = useState(at(2, 20));
+  const [payUntil, setPayUntil] = useState(at(3, 20));
   const [listed, setListed] = useState(true);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -86,10 +86,10 @@ export default function NewJomart() {
           <input id="mp" className="input" inputMode="numeric" value={maxPeople} onChange={(e) => setMaxPeople(e.target.value.replace(/\D/g, ""))} />
 
           <label className="f" htmlFor="ju">{tr("Тіркелу аяқталады (жеребе өзі тартылады)", "Конец регистрации (жеребьёвка пройдёт сама)")}</label>
-          <input id="ju" className="input" type="datetime-local" required value={joinUntil} onChange={(e) => setJoinUntil(e.target.value)} />
+          <input id="ju" className="input" type="datetime-local" required value={joinUntil} min={at(0, new Date().getHours() + 1)} max={toLocalInput(new Date(Date.now() + 3 * 86400_000))} onChange={(e) => setJoinUntil(e.target.value)} />
           <label className="f" htmlFor="pu">{tr("Аудару мерзімі", "Срок перевода")}</label>
           <input id="pu" className="input" type="datetime-local" required value={payUntil} onChange={(e) => setPayUntil(e.target.value)} />
-          <p className="soft small">{tr("Осы уақытқа дейін аудармағандар 90 күнге бұғатталады.", "Кто не переведёт до этого времени, будет заблокирован на 90 дней.")}</p>
+          <p className="soft small">{tr("Тіркелу 3 күннен, аудару жеребеден кейін 3 күннен аспайды. Ұсыныс: тіркелу 2 күн, аудару 1 күн. Аудармағандар 90 күнге бұғатталады.", "Регистрация не дольше 3 дней, перевод не дольше 3 дней после жеребьёвки. Совет: регистрация 2 дня, перевод 1 день. Кто не переведёт, будет заблокирован на 90 дней.")}</p>
 
           <label style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 14 }}>
             <input type="checkbox" checked={listed} onChange={(e) => setListed(e.target.checked)} />

@@ -53,3 +53,21 @@ export async function sendCodeMail(to: string, code: string, purpose: "verify" |
     html,
   });
 }
+
+/** Short bilingual notice with a link back to the site. */
+export async function sendNoticeMail(to: string, kk: string, ru: string, link: string) {
+  if (mailDev()) {
+    console.log(`[MAIL_DEV] to=${to} purpose=notice text=${kk}`);
+    return;
+  }
+  const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+  await tx().sendMail({
+    from: process.env.MAIL_FROM || `Jaña Jyl Party <${process.env.SMTP_USER}>`,
+    to,
+    subject: kk.length > 90 ? kk.slice(0, 87) + "…" : kk,
+    text: `${kk}\n${ru}\n\n${link}`,
+    html: `<div style="font-family:Arial,sans-serif;max-width:440px;margin:auto;padding:24px;background:#0b1630;color:#f5f7ff;border-radius:16px">
+<h2 style="margin:0 0 12px">🎄 Jaña Jyl Party</h2><p>${esc(kk)}</p><p style="color:#93a1c6">${esc(ru)}</p>
+<p><a href="${esc(link)}" style="display:inline-block;padding:12px 18px;background:#c8202f;color:#fff;border-radius:12px;text-decoration:none;font-weight:700">Ашу / Открыть</a></p></div>`,
+  });
+}

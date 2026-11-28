@@ -54,13 +54,13 @@ test("jomart: approve, cap, draw without self-pairs, send/confirm, dispute, pena
   try {
     const org = await user("Ұйымдастырушы");
     assert.equal((await client()("/api/jomart", "POST", { title: "x" })).status, 401);
-    const mkRange = (minAmount, maxAmount) => org("/api/jomart", "POST", { title: "T", minAmount, maxAmount, maxPeople: 5, joinUntil: inHours(1), payUntil: inHours(3) });
+    const mkRange = (minAmount, maxAmount) => org("/api/jomart", "POST", { title: "T", minAmount, maxAmount, maxPeople: 5, joinUntil: inHours(1), payUntil: inHours(8) });
     assert.equal((await mkRange(1000, 500)).status, 400, "min > max");
     assert.equal((await mkRange(500, 5000)).status, 400, "min below 1000");
     assert.equal((await mkRange(1000, 10001)).status, 400, "more than 10x");
     assert.equal((await mkRange(200000, 1000001)).status, 400, "above 1 000 000");
     assert.equal((await mkRange(100000, 1000000)).status, 200, "exactly 10x is fine");
-    const cr = await org("/api/jomart", "POST", { title: "Threads Санта", minAmount: 1000, maxAmount: 10000, maxPeople: 4, joinUntil: inHours(1), payUntil: inHours(3) });
+    const cr = await org("/api/jomart", "POST", { title: "Threads Санта", minAmount: 1000, maxAmount: 10000, maxPeople: 4, joinUntil: inHours(1), payUntil: inHours(8) });
     assert.equal(cr.status, 200);
     const C = cr.data.code;
     assert.ok((await client()("/api/jomart")).data.open.some((e) => e.code === C));
@@ -128,7 +128,16 @@ test("jomart: approve, cap, draw without self-pairs, send/confirm, dispute, pena
     assert.ok(!("amount" in rv.get), "amount is never shown");
     assert.deepEqual(rv.get.messages.map((m) => [m.mine, m.text]), [[false, "Аудардым, растаңызшы"], [true, "Рахмет!"]]);
     assert.ok(!JSON.stringify(rv.get).includes(people[0].info.name), "receiver does not learn who the Santa is");
+    assert.ok((await r0.u("/api/notifications")).data.notifications.some((n) => n.kind === "jm_sent"), "receiver is notified");
+    assert.ok((await r0.u("/api/notifications")).data.notifications.some((n) => n.kind === "jm_drawn"), "everyone is told about the draw");
+    assert.ok((await org("/api/notifications")).data.notifications.some((n) => n.kind === "jm_request"), "organizer hears about requests");
     assert.equal((await r0.u(`/api/jomart/${C}/received`, "POST", { ok: true })).status, 200);
+    // first honest transfer: 1 star and one free entry as a reward
+    const tb = (await people[0].u("/api/billing")).data;
+    assert.equal(tb.trust.stars, 1);
+    assert.equal(tb.trust.points, 10);
+    assert.equal(tb.plan.credits, 1);
+    assert.ok((await people[0].u("/api/notifications/count")).data.unread >= 1);
     const after = (await people[0].u(`/api/jomart/${C}`)).data;
     assert.ok(after.give.confirmedAt);
     assert.equal(after.give.receiver.card, null, "card hidden once confirmed");
@@ -153,7 +162,7 @@ test("jomart: approve, cap, draw without self-pairs, send/confirm, dispute, pena
     assert.equal(left, 0, "card numbers wiped after the event");
 
     // the non-payer is blocked: same account, and a new account with the same card or phone
-    const cr2 = await org("/api/jomart", "POST", { title: "Екінші", minAmount: 1000, maxAmount: 5000, maxPeople: 10, joinUntil: inHours(1), payUntil: inHours(3) });
+    const cr2 = await org("/api/jomart", "POST", { title: "Екінші", minAmount: 1000, maxAmount: 5000, maxPeople: 10, joinUntil: inHours(1), payUntil: inHours(8) });
     const C2 = cr2.data.code;
     const bad = people[2];
     const b1 = await bad.u(`/api/jomart/${C2}/join`, "POST", { ...bad.info, card: card(), phone: phone() });
@@ -164,15 +173,17 @@ test("jomart: approve, cap, draw without self-pairs, send/confirm, dispute, pena
     const fresh2 = await user("Жаңа2");
     assert.equal((await fresh2(`/api/jomart/${C2}/join`, "POST", { name: "Жаңа2", phone: bad.info.phone, card: card() })).status, 403, "same phone");
     // honest members can join again, but the free entry is used up: a bought one is needed
-    const again = { ...people[0].info, card: card(), phone: phone() };
-    const r402 = await people[0].u(`/api/jomart/${C2}/join`, "POST", again);
+    const again = { ...people[3].info, card: card(), phone: phone() };
+    const r402 = await people[3].u(`/api/jomart/${C2}/join`, "POST", again);
     assert.equal(r402.status, 402);
     assert.equal(r402.data.code, "NEED_PLAN");
-    await db.query("UPDATE users SET jm_credits = 1 WHERE email = (SELECT email FROM users u JOIN jm_members m ON m.user_id = u.id JOIN jm_events e ON e.id = m.event_id WHERE e.code = $1 AND m.name = 'U0')", [C]);
-    assert.equal((await people[0].u(`/api/jomart/${C2}/join`, "POST", again)).status, 200);
+    await db.query("UPDATE users SET jm_credits = 1 WHERE email = (SELECT email FROM users u JOIN jm_members m ON m.user_id = u.id JOIN jm_events e ON e.id = m.event_id WHERE e.code = $1 AND m.name = 'U3')", [C]);
+    assert.equal((await people[3].u(`/api/jomart/${C2}/join`, "POST", again)).status, 200);
     // leaving before the draw gives the entry back
-    assert.equal((await people[0].u(`/api/jomart/${C2}/leave`, "POST", {})).status, 200);
-    assert.equal((await people[0].u(`/api/jomart/${C2}`)).data.plan.credits, 1);
+    assert.equal((await people[3].u(`/api/jomart/${C2}/leave`, "POST", {})).status, 200);
+    assert.equal((await people[3].u(`/api/jomart/${C2}`)).data.plan.credits, 1);
+    // the non-payer lost stars and got a notice
+    assert.ok((await bad.u("/api/notifications")).data.notifications.some((n) => n.kind === "jm_banned"));
   } finally {
     await db.end();
   }

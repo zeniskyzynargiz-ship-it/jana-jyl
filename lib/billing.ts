@@ -3,6 +3,9 @@ import type { PoolClient } from "pg";
 import { query, tx } from "./db";
 import { AppError } from "./santa";
 import { ORDER_HOURS, productByKey } from "./plans";
+import { notify } from "./notify";
+import { trustOf } from "./trust";
+import { pool } from "./db";
 
 type C = Pick<PoolClient, "query">;
 
@@ -73,7 +76,7 @@ const orderOut = (o: any) => ({
 
 export async function myBilling(userId: string) {
   const orders = await query("SELECT * FROM orders WHERE user_id = $1 ORDER BY id DESC LIMIT 10", [userId]);
-  return { plan: await planOf(null, userId), orders: orders.map(orderOut) };
+  return { plan: await planOf(null, userId), trust: await trustOf(pool(), userId), orders: orders.map(orderOut) };
 }
 
 export async function cancelOrder(userId: string, id: string) {
@@ -98,6 +101,7 @@ export async function activateOrder(rawCode: unknown) {
       );
     if (p.games) await c.query("UPDATE users SET games_paid = true WHERE id = $1", [o.user_id]);
     await c.query("UPDATE orders SET status = 'paid', paid_at = now() WHERE id = $1", [o.id]);
+    await notify(c, [o.user_id], "order_paid", null, null);
     const u = (await c.query("SELECT email, name FROM users WHERE id = $1", [o.user_id])).rows[0];
     return { ok: true, product: o.product, amount: o.amount, email: u?.email, name: u?.name };
   });

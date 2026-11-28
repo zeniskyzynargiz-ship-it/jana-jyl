@@ -4,6 +4,7 @@ import { use, useCallback, useEffect, useState } from "react";
 import Header from "@/components/Header";
 import Icon from "@/components/Icon";
 import JomartRules from "@/components/JomartRules";
+import Stars from "@/components/Stars";
 import { api, tenge } from "@/lib/client";
 import { useLang, useTr } from "@/lib/lang";
 import { fmtCardInput, fmtWhen, timeLeft } from "@/lib/jomart-ui";
@@ -14,7 +15,7 @@ type PairState = {
   pairId: string; sentAt: string | null; confirmedAt: string | null; disputedAt: string | null;
   resolved: string | null; hasReceipt: boolean; messages: Msg[];
 };
-type Row = { id: string; name: string; threads: string | null; phone: string; last4: string; done: number };
+type Row = { id: string; name: string; threads: string | null; phone: string; last4: string; done: number; stars: number; bans: number };
 type View = {
   plan: { credits: number; unlimitedUntil: string | null; games: boolean; freeUsed: boolean } | null;
   event: {
@@ -338,7 +339,8 @@ export default function JomartPage({ params }: { params: Promise<{ code: string 
               {v.owner.pending.map((m) => (
                 <div key={m.id} className="booking new">
                   <b>{m.name}</b> {m.threads && <a className="small" href={`https://www.threads.net/@${m.threads}`} target="_blank" rel="noopener noreferrer">@{m.threads}</a>}
-                  <div className="small soft">{m.phone} · •••• {m.last4} · {m.done > 0 ? tr(`бұрын ${m.done} рет адал аударған ✅`, `раньше честно переводил(а) ${m.done} раз ✅`) : tr("жаңа қатысушы", "новый участник")}</div>
+                  <div className="small"><Stars n={m.stars} /> <span className="soft">{m.done > 0 ? tr(`${m.done} рет адал аударған`, `честно переводил(а) ${m.done} раз`) : tr("жаңа қатысушы", "новый участник")}{m.bans > 0 && tr(` · ⛔ бұрын ${m.bans} рет бұғатталған`, ` · ⛔ блокировался ${m.bans} раз`)}</span></div>
+                  <div className="small soft">{m.phone} · •••• {m.last4}</div>
                   <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
                     <button type="button" className="btn btn-red btn-sm" disabled={busy || e.approved >= e.maxPeople} onClick={() => act(`/api/jomart/${e.code}/members/${m.id}`, { action: "approve" })}>{tr("Қабылдау", "Принять")}</button>
                     <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => act(`/api/jomart/${e.code}/members/${m.id}`, { action: "reject" })}>{tr("Бас тарту", "Отклонить")}</button>

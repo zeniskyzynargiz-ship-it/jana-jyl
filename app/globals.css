@@ -379,3 +379,10 @@ details.card summary::-webkit-details-marker { color: var(--gold); }
 .tbl-wrap { overflow-x: auto; }
 .chat-img { max-width: 200px; border-radius: 10px; display: block; margin-top: 4px; }
 html { overflow-x: clip; }
+.bell { position: relative; display: inline-grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; border: 1px solid var(--line-strong); color: var(--ink); }
+.bell-n { position: absolute; top: -6px; right: -6px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 99px; background: var(--red); color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; }
+.notice { display: flex; gap: 12px; align-items: flex-start; padding: 12px; border-radius: 14px; border: 1px solid var(--line); background: rgba(5, 12, 30, .4); margin-bottom: 8px; text-decoration: none; color: inherit; }
+.notice.unread { border-color: rgba(244, 207, 138, .6); background: rgba(244, 207, 138, .08); }
+.notice .ni { font-size: 22px; line-height: 1; }
+.stars { color: var(--gold); letter-spacing: 1px; }
+.stars .off { color: rgba(255, 255, 255, .18); }

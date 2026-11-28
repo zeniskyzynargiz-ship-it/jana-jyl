@@ -216,4 +216,19 @@ CREATE TABLE IF NOT EXISTS orders (
 );
 CREATE INDEX IF NOT EXISTS orders_user_idx ON orders(user_id, id DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS orders_pending_code_uniq ON orders(code) WHERE status = 'pending';
+-- v7: in-site notifications (optionally mailed) and trust-star rewards
+CREATE TABLE IF NOT EXISTS notifications (
+  id          BIGSERIAL PRIMARY KEY,
+  user_id     BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind        TEXT NOT NULL,
+  ref         TEXT,                 -- e.g. Жомарт Санта code
+  title       TEXT,                 -- e.g. event title
+  mail        BOOLEAN NOT NULL DEFAULT false,
+  mailed_at   TIMESTAMPTZ,
+  read_at     TIMESTAMPTZ,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS notifications_user_idx ON notifications(user_id, id DESC);
+CREATE INDEX IF NOT EXISTS notifications_mail_idx ON notifications(id) WHERE mail AND mailed_at IS NULL;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS trust_rewarded INTEGER NOT NULL DEFAULT 0;
 `;

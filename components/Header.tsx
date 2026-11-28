@@ -4,6 +4,7 @@ import LogoMark from "./Logo";
 import UserMenu from "./UserMenu";
 import LangSwitch from "./LangSwitch";
 import MobileMenu from "./MobileMenu";
+import NotifyBell from "./NotifyBell";
 import { useTr } from "@/lib/lang";
 
 export default function Header({ active }: { active?: string }) {
@@ -23,6 +24,7 @@ export default function Header({ active }: { active?: string }) {
       </nav>
       <div className="hright">
         <span className="hide-mobile"><LangSwitch /></span>
+        <NotifyBell />
         <UserMenu />
       </div>
     </header>
