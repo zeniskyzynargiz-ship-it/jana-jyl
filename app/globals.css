@@ -275,3 +275,8 @@ input, textarea, button, select { font-size: 16px; } /* avoids iOS zoom on focus
   .hright { gap: 6px; }
   .hright .btn-sm { padding: 0 10px; }
 }
+
+.pwbox { position: relative; }
+.pwbox .input { padding-right: 52px; }
+.pweye { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; border: 0; background: transparent; cursor: pointer; font-size: 18px; }
+.hint-bad { margin-top: 6px; font-size: 13px; color: #ffb3b9; }

@@ -76,4 +76,16 @@ CREATE TABLE IF NOT EXISTS requests (
   created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS requests_event_idx ON requests(event_id, status);
+
+-- ---- v3: email verification + password reset ----
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMPTZ DEFAULT now();
+CREATE TABLE IF NOT EXISTS auth_codes (
+  email      TEXT NOT NULL,
+  purpose    TEXT NOT NULL,           -- verify | reset
+  code_hash  TEXT NOT NULL,
+  attempts   INTEGER NOT NULL DEFAULT 0,
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (email, purpose)
+);
 `;

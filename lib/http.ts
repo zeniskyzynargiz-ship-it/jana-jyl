@@ -4,6 +4,10 @@ import { AppError } from "./santa";
 import { secretToken } from "./codes";
 import { toRu } from "./errors-ru";
 
+export async function reqLang(): Promise<"kk" | "ru"> {
+  return (await cookies()).get("jjp_lang")?.value === "ru" ? "ru" : "kk";
+}
+
 async function msg(kk: string) {
   return (await cookies()).get("jjp_lang")?.value === "ru" ? toRu(kk) : kk;
 }
