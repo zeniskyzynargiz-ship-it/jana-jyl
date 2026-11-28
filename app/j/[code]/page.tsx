@@ -7,6 +7,7 @@ import { ProfileCard, ProfileLines, hasProfile, Profile } from "@/components/Pro
 import Header from "@/components/Header";
 import Icon from "@/components/Icon";
 import { api, tenge } from "@/lib/client";
+import { useLang, useTr } from "@/lib/lang";
 
 type View = {
   code: string; name: string; accepted: boolean; wishes: string[]; ready: boolean; viewed: boolean;
@@ -27,6 +28,8 @@ export default function ParticipantPage({ params }: { params: Promise<{ code: st
   const [opened, setOpened] = useState(false);
   const [notMe, setNotMe] = useState(false);
   const router = useRouter();
+  const tr = useTr();
+  const { lang } = useLang();
 
   const load = useCallback(async () => {
     try {
@@ -96,11 +99,11 @@ export default function ParticipantPage({ params }: { params: Promise<{ code: st
   const notMeLink =
     v && v.accepted && v.event.status !== "drawn" ? (
       <div className="center" style={{ marginTop: -6, marginBottom: 20 }}>
-        <button className="linkbtn" onClick={() => setNotMe(true)}>Бұл мен емеспін, атты қате таңдадым</button>
+        <button className="linkbtn" onClick={() => setNotMe(true)}>{tr("Бұл мен емеспін, атты қате таңдадым", "Это не я, выбрал(а) не то имя")}</button>
       </div>
     ) : v && !v.accepted && v.event.joinCode ? (
       <div className="center" style={{ marginBottom: 20 }}>
-        <Link className="linkbtn" href={`/e/${v.event.joinCode}`}>Бұл мен емеспін, тізімнен өз атымды таңдаймын</Link>
+        <Link className="linkbtn" href={`/e/${v.event.joinCode}`}>{tr("Бұл мен емеспін, тізімнен өз атымды таңдаймын", "Это не я, выберу своё имя из списка")}</Link>
       </div>
     ) : null;
 
@@ -114,9 +117,9 @@ export default function ParticipantPage({ params }: { params: Promise<{ code: st
       </main>
       {notMe && v && (
         <ConfirmDialog
-          title="Атты босату"
-          text={<>«{v.name}» аты босатылады, жазған тілектеріңіз бен мекенжайыңыз өшеді. Сосын тізімнен өз атыңызды таңдайсыз.</>}
-          actionLabel="Босату" busy={busy}
+          title={tr("Атты босату", "Освободить имя")}
+          text={<>{tr(`«${v.name}» аты босатылады, жазған тілектеріңіз бен мекенжайыңыз өшеді. Сосын тізімнен өз атыңызды таңдайсыз.`, `Имя «${v.name}» освободится, ваши желания и адрес удалятся. Затем выберите своё имя из списка.`)}</>}
+          actionLabel={tr("Босату", "Освободить")} busy={busy}
           onClose={() => setNotMe(false)}
           onConfirm={release}
         />
@@ -128,9 +131,9 @@ export default function ParticipantPage({ params }: { params: Promise<{ code: st
     return shell(
       <div className="card center">
         <div style={{ fontSize: 48 }}>{err.code === "OTHER_DEVICE" ? "📱" : "❄️"}</div>
-        <h1>{err.code === "OTHER_DEVICE" ? "Басқа телефон" : "Шақыру табылмады"}</h1>
+        <h1>{err.code === "OTHER_DEVICE" ? tr("Басқа телефон", "Другой телефон") : tr("Шақыру табылмады", "Приглашение не найдено")}</h1>
         <p className="soft">{err.msg}</p>
-        <Link href="/join" className="btn btn-ghost mt">Кодты қайта жазу</Link>
+        <Link href="/join" className="btn btn-ghost mt">{tr("Кодты қайта жазу", "Ввести код заново")}</Link>
       </div>
     );
   if (!v) return shell(<div className="card center"><span className="spin" /></div>);
@@ -148,15 +151,15 @@ export default function ParticipantPage({ params }: { params: Promise<{ code: st
     return shell(
       <div className="card center">
         <div style={{ fontSize: 56 }}>🎁</div>
-        <div className="muted small">Құпия Санта шақыруы</div>
-        <h1>Сәлем, {v.name}!</h1>
-        <p className="soft">Сізді <b className="gold">«{event.name}»</b> Құпия Сантасына шақырады.</p>
+        <div className="muted small">{tr("Құпия Санта шақыруы", "Приглашение в Тайного Санту")}</div>
+        <h1>{tr("Сәлем", "Привет")}, {v.name}!</h1>
+        <p className="soft">{lang === "ru" ? <>Вас приглашают в Тайного Санту <b className="gold">«{event.name}»</b>.</> : <>Сізді <b className="gold">«{event.name}»</b> Құпия Сантасына шақырады.</>}</p>
         {priceLine}
         <p className="small muted mt">
-          Қабылдағаннан кейін бұл телефон есте қалады. Келесі жолы осы сілтеме арқылы бірден кіресіз.
+          {tr("Қабылдағаннан кейін бұл телефон есте қалады. Келесі жолы осы сілтеме арқылы бірден кіресіз.", "После принятия этот телефон запомнится. В следующий раз вы войдёте по этой ссылке сразу.")}
         </p>
         <button className="btn btn-red btn-block mt" onClick={accept} disabled={busy}>
-          {busy ? <span className="spin" /> : <Icon name="check" />} Шақыруды қабылдау
+          {busy ? <span className="spin" /> : <Icon name="check" />} {tr("Шақыруды қабылдау", "Принять приглашение")}
         </button>
         {err && <div className="err">{err.msg}</div>}
       </div>
@@ -164,23 +167,23 @@ export default function ParticipantPage({ params }: { params: Promise<{ code: st
 
   const wishForm = (
     <form className="card" onSubmit={save}>
-      <h2>Менің тілектерім</h2>
+      <h2>{tr("Менің тілектерім", "Мои желания")}</h2>
       <p className="soft small" style={{ marginTop: 0 }}>
-        Не алғыңыз келеді? {limits.minWishes}–{limits.maxWishes} нәрсе жазыңыз. Сыйлық бағасы {tenge(event.minPrice)} – {tenge(event.maxPrice)}.
-        Сізге сыйлық беретін адам осы тізімді көреді.
+        {tr("Не алғыңыз келеді?", "Что бы вы хотели получить?")} {limits.minWishes}–{limits.maxWishes} {tr("нәрсе жазыңыз. Сыйлық бағасы", "варианта. Бюджет подарка")} {tenge(event.minPrice)} – {tenge(event.maxPrice)}.{" "}
+        {tr("Сізге сыйлық беретін адам осы тізімді көреді.", "Этот список увидит тот, кто будет вам дарить.")}
       </p>
       <div className="wish-inputs">
         {draft.map((w, i) => (
           <input key={i} className="input" maxLength={200} value={w}
-            placeholder={i < limits.minWishes ? `${i + 1}. Тілек` : `${i + 1}. Тілек (міндетті емес)`}
+            placeholder={i < limits.minWishes ? `${i + 1}. ${tr("Тілек", "Желание")}` : `${i + 1}. ${tr("Тілек (міндетті емес)", "Желание (необязательно)")}`}
             onChange={(e) => setDraft(draft.map((x, j) => (j === i ? e.target.value : x)))} />
         ))}
       </div>
       {formErr && <div className="err">{formErr}</div>}
       <div className="row mt">
-        {v.ready && <button type="button" className="btn btn-ghost" onClick={() => setEditing(false)}>Бас тарту</button>}
+        {v.ready && <button type="button" className="btn btn-ghost" onClick={() => setEditing(false)}>{tr("Бас тарту", "Отмена")}</button>}
         <button className="btn btn-red" disabled={busy || draft.filter((x) => x.trim()).length < limits.minWishes}>
-          {busy ? <span className="spin" /> : <Icon name="check" />} Сақтау
+          {busy ? <span className="spin" /> : <Icon name="check" />} {tr("Сақтау", "Сохранить")}
         </button>
       </div>
     </form>
@@ -193,7 +196,7 @@ export default function ParticipantPage({ params }: { params: Promise<{ code: st
       <>
         <div className="card center">
           <div className="muted small">«{event.name}»</div>
-          <h1>{v.name}, қош келдіңіз! 🎄</h1>
+          <h1>{v.name}, {tr("қош келдіңіз!", "добро пожаловать!")} 🎄</h1>
           {priceLine}
         </div>
         {wishForm}
@@ -204,8 +207,8 @@ export default function ParticipantPage({ params }: { params: Promise<{ code: st
   const myWishes = (
     <div className="card">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
-        <h2 style={{ margin: 0 }}>Менің тілектерім</h2>
-        <button className="btn btn-ghost btn-sm" onClick={() => startEdit(v.wishes, limits.maxWishes)}>Өзгерту</button>
+        <h2 style={{ margin: 0 }}>{tr("Менің тілектерім", "Мои желания")}</h2>
+        <button className="btn btn-ghost btn-sm" onClick={() => startEdit(v.wishes, limits.maxWishes)}>{tr("Өзгерту", "Изменить")}</button>
       </div>
       <ol className="wish-list">{v.wishes.map((w, i) => <li key={i}>{w}</li>)}</ol>
     </div>
@@ -220,8 +223,8 @@ export default function ParticipantPage({ params }: { params: Promise<{ code: st
         <div className="card center">
           <div style={{ fontSize: 52 }}>⏳</div>
           <div className="muted small">«{event.name}»</div>
-          <h1>Сіз дайынсыз, {v.name}!</h1>
-          <p className="soft">Кеш иесі жеребе тартқанда, осы сілтемені қайта ашыңыз. Кімге сыйлық беретініңіз осында шығады.</p>
+          <h1>{tr("Сіз дайынсыз", "Вы готовы")}, {v.name}!</h1>
+          <p className="soft">{tr("Кеш иесі жеребе тартқанда, осы сілтемені қайта ашыңыз. Кімге сыйлық беретініңіз осында шығады.", "Когда организатор проведёт жеребьёвку, откройте эту ссылку снова. Здесь появится, кому вы дарите.")}</p>
           {priceLine}
         </div>
         {myWishes}
@@ -233,36 +236,36 @@ export default function ParticipantPage({ params }: { params: Promise<{ code: st
   return shell(
     <>
       <div className="card reveal">
-        <div className="muted small">«{event.name}» · Құпия Санта</div>
+        <div className="muted small">«{event.name}» · {tr("Құпия Санта", "Тайный Санта")}</div>
         {!opened ? (
           <>
-            <h1 style={{ marginTop: 8 }}>Жеребе тартылды!</h1>
-            <p className="soft">Сыйлықты басып, кімге тосынсый жасайтыныңызды біліңіз. Ешкімге айтпаңыз 🤫</p>
-            <button className="giftbtn" onClick={reveal} aria-label="Ашу">
+            <h1 style={{ marginTop: 8 }}>{tr("Жеребе тартылды!", "Жеребьёвка проведена!")}</h1>
+            <p className="soft">{tr("Сыйлықты басып, кімге тосынсый жасайтыныңызды біліңіз. Ешкімге айтпаңыз 🤫", "Нажмите на подарок и узнайте, кого вы радуете. Никому не говорите 🤫")}</p>
+            <button className="giftbtn" onClick={reveal} aria-label={tr("Ашу", "Открыть")}>
               <span style={{ fontSize: 96 }}>🎁</span>
             </button>
-            <div><button className="btn btn-red" onClick={reveal}>Ашу</button></div>
+            <div><button className="btn btn-red" onClick={reveal}>{tr("Ашу", "Открыть")}</button></div>
           </>
         ) : (
           <>
-            <p className="soft" style={{ marginBottom: 0 }}>Сіз сыйлық бересіз:</p>
+            <p className="soft" style={{ marginBottom: 0 }}>{tr("Сіз сыйлық бересіз:", "Вы дарите подарок:")}</p>
             <div className="target-name">{v.target.name}</div>
             {priceLine}
             <div style={{ textAlign: "left", marginTop: 20 }}>
-              <h2>{v.target.name} не қалайды?</h2>
+              <h2>{tr(`${v.target.name} не қалайды?`, `Что хочет ${v.target.name}?`)}</h2>
               {v.target.wishes.length ? (
                 <ol className="wish-list">{v.target.wishes.map((w, i) => <li key={i}>{w}</li>)}</ol>
               ) : (
-                <p className="muted">Тілектер жазылмаған.</p>
+                <p className="muted">{tr("Тілектер жазылмаған.", "Желания не указаны.")}</p>
               )}
             </div>
             {hasProfile(v.target.profile) && (
               <div style={{ textAlign: "left", marginTop: 16 }}>
-                <h2 style={{ marginBottom: 0 }}>Сыйлықты қайда жіберу керек?</h2>
+                <h2 style={{ marginBottom: 0 }}>{tr("Сыйлықты қайда жіберу керек?", "Куда отправить подарок?")}</h2>
                 <ProfileLines p={v.target.profile} />
               </div>
             )}
-            <div className="note" style={{ textAlign: "left" }}>Бұл құпия! Кімге түскеніңізді ешкімге айтпаңыз.</div>
+            <div className="note" style={{ textAlign: "left" }}>{tr("Бұл құпия! Кімге түскеніңізді ешкімге айтпаңыз.", "Это секрет! Никому не говорите, кто вам выпал.")}</div>
           </>
         )}
       </div>

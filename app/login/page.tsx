@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Header from "@/components/Header";
 import Icon from "@/components/Icon";
 import { api } from "@/lib/client";
+import { useTr } from "@/lib/lang";
 
 function GoogleIcon() {
   return (
@@ -19,13 +20,14 @@ function GoogleIcon() {
 function LoginInner() {
   const router = useRouter();
   const sp = useSearchParams();
+  const tr = useTr();
   const next = sp.get("next")?.startsWith("/") ? sp.get("next")! : "/dashboard";
   const [mode, setMode] = useState<"login" | "register">(sp.get("mode") === "register" ? "register" : "login");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [pw, setPw] = useState("");
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState(sp.get("error") === "google" ? "Google арқылы кіру сәтсіз болды. Қайталап көріңіз." : "");
+  const [err, setErr] = useState(sp.get("error") === "google" ? tr("Google арқылы кіру сәтсіз болды. Қайталап көріңіз.", "Не удалось войти через Google. Попробуйте ещё раз.") : "");
   const [google, setGoogle] = useState(false);
 
   useEffect(() => {
@@ -47,38 +49,38 @@ function LoginInner() {
   return (
     <form className="card" onSubmit={submit}>
       <div className="tabs">
-        <button type="button" className={mode === "login" ? "on" : ""} onClick={() => { setMode("login"); setErr(""); }}>Кіру</button>
-        <button type="button" className={mode === "register" ? "on" : ""} onClick={() => { setMode("register"); setErr(""); }}>Тіркелу</button>
+        <button type="button" className={mode === "login" ? "on" : ""} onClick={() => { setMode("login"); setErr(""); }}>{tr("Кіру", "Вход")}</button>
+        <button type="button" className={mode === "register" ? "on" : ""} onClick={() => { setMode("register"); setErr(""); }}>{tr("Тіркелу", "Регистрация")}</button>
       </div>
       <p className="soft small" style={{ marginTop: 14 }}>
         {mode === "register"
-          ? "Кеш ашу үшін аккаунт керек. Сонда барлық кештеріңіз бір жерде сақталады."
-          : "Кештеріңізді басқару үшін аккаунтыңызға кіріңіз."}
+          ? tr("Кеш ашу үшін аккаунт керек. Сонда барлық кештеріңіз бір жерде сақталады.", "Чтобы создать праздник, нужен аккаунт. Все ваши праздники будут в одном месте.")
+          : tr("Кештеріңізді басқару үшін аккаунтыңызға кіріңіз.", "Войдите, чтобы управлять своими праздниками.")}
       </p>
 
       {google && (
         <>
           <a className="btn btn-ghost btn-block" href={`/api/auth/google/start?next=${encodeURIComponent(next)}`} style={{ background: "#fff", color: "#1f1f1f" }}>
-            <GoogleIcon /> Google арқылы кіру
+            <GoogleIcon /> {tr("Google арқылы кіру", "Войти через Google")}
           </a>
-          <div className="or"><span>немесе поштамен</span></div>
+          <div className="or"><span>{tr("немесе поштамен", "или по почте")}</span></div>
         </>
       )}
 
       {mode === "register" && (
         <>
-          <label className="f" htmlFor="nm">Атыңыз</label>
+          <label className="f" htmlFor="nm">{tr("Атыңыз", "Ваше имя")}</label>
           <input id="nm" className="input" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} autoComplete="name" />
         </>
       )}
-      <label className="f" htmlFor="em">Электрондық пошта</label>
+      <label className="f" htmlFor="em">{tr("Электрондық пошта", "Электронная почта")}</label>
       <input id="em" className="input" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" placeholder="name@gmail.com" />
-      <label className="f" htmlFor="pw">Құпиясөз</label>
+      <label className="f" htmlFor="pw">{tr("Құпиясөз", "Пароль")}</label>
       <input id="pw" className="input" type="password" required minLength={6} value={pw} onChange={(e) => setPw(e.target.value)}
-        autoComplete={mode === "login" ? "current-password" : "new-password"} placeholder={mode === "register" ? "кемінде 6 таңба" : ""} />
+        autoComplete={mode === "login" ? "current-password" : "new-password"} placeholder={mode === "register" ? tr("кемінде 6 таңба", "минимум 6 символов") : ""} />
       {err && <div className="err">{err}</div>}
       <button className="btn btn-red btn-block mt" disabled={busy}>
-        {busy ? <span className="spin" /> : <Icon name="arrow" />} {mode === "login" ? "Кіру" : "Тіркелу"}
+        {busy ? <span className="spin" /> : <Icon name="arrow" />} {mode === "login" ? tr("Кіру", "Войти") : tr("Тіркелу", "Зарегистрироваться")}
       </button>
     </form>
   );

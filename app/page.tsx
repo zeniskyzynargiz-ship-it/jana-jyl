@@ -2,38 +2,46 @@ import Link from "next/link";
 import Header from "@/components/Header";
 import Icon from "@/components/Icon";
 import MyParties from "@/components/MyParties";
+import { serverLang } from "@/lib/lang-server";
 
-const features = [
-  { icon: "gift", title: "Құпия Санта", text: "Тілектер тізімі, онлайн жеребе және тосынсый", href: "/create" },
-  { icon: "bell", title: "Аяз ата мен Ақшақар", text: "Қалаңыздағы Аяз ата мен Ақшақарды үйге шақыру", soon: true },
-  { icon: "sparkles", title: "Сыйлық ұсыныстары", text: "Тілектерге қарап сыйлық таңдап береміз", soon: true },
-  { icon: "game", title: "Жаңа жылдық ойындар", text: "Викторина, дөңгелек, миссиялар және тағы басқа", soon: true },
-  { icon: "trophy", title: "Жыл үздіктері", text: "Қызықты номинациялар мен марапаттар", soon: true },
-];
+export default async function Home() {
+  const lang = await serverLang();
+  const tr = (kk: string, ru: string) => (lang === "ru" ? ru : kk);
 
-const steps = [
-  { t: "Кеш ашыңыз", d: "Атауын, сыйлық бағасын және қатысушылардың есімдерін жазыңыз." },
-  { t: "Сілтеме жіберіңіз", d: "Әр адамға жеке сілтеме не код. WhatsApp арқылы бір батырмамен." },
-  { t: "Тілектер жиналады", d: "Әркім шақыруды қабылдап, 5–6 тілегін жазады. Сіз кім дайын екенін көресіз." },
-  { t: "Жеребе тартыңыз", d: "Әркім өз телефонынан кімге сыйлық беретінін көреді. Сіз де білмейсіз!" },
-];
+  const features = [
+    { icon: "gift", title: tr("Құпия Санта", "Тайный Санта"), text: tr("Тілектер тізімі, онлайн жеребе және тосынсый", "Список желаний, онлайн-жеребьёвка и сюрприз"), href: "/create" },
+    { icon: "bell", title: tr("Аяз ата мен Ақшақар", "Дед Мороз и Снегурочка"), text: tr("Қалаңыздағы Аяз ата мен Ақшақарды үйге шақыру", "Пригласите Деда Мороза и Снегурочку домой в вашем городе"), soon: true },
+    { icon: "sparkles", title: tr("Сыйлық ұсыныстары", "Идеи подарков"), text: tr("Тілектерге қарап сыйлық таңдап береміз", "Подберём подарок по списку желаний"), soon: true },
+    { icon: "game", title: tr("Жаңа жылдық ойындар", "Новогодние игры"), text: tr("Викторина, дөңгелек, миссиялар және тағы басқа", "Викторина, колесо, задания и многое другое"), soon: true },
+    { icon: "trophy", title: tr("Жыл үздіктері", "Лучшие года"), text: tr("Қызықты номинациялар мен марапаттар", "Весёлые номинации и награды"), soon: true },
+  ];
 
-export default function Home() {
+  const steps = [
+    { t: tr("Кеш ашыңыз", "Создайте праздник"), d: tr("Тіркеліп, атауын, сыйлық бағасын және қатысушылардың есімдерін жазыңыз.", "Зарегистрируйтесь, укажите название, бюджет подарка и имена участников.") },
+    { t: tr("Сілтеме жіберіңіз", "Отправьте ссылку"), d: tr("Бір ортақ сілтемені WhatsApp тобына жібересіз. Әркім тізімнен өз атын таңдайды.", "Одна общая ссылка в группу WhatsApp. Каждый выбирает своё имя из списка.") },
+    { t: tr("Тілектер жиналады", "Собираются желания"), d: tr("Әркім 5–6 тілегін, қаласа мекенжайын жазады. Сіз кім дайын екенін көресіз.", "Каждый пишет 5–6 желаний и, по желанию, адрес. Вы видите, кто готов.") },
+    { t: tr("Жеребе тартыңыз", "Проведите жеребьёвку"), d: tr("Әркім өз телефонынан кімге сыйлық беретінін көреді. Сіз де білмейсіз!", "Каждый видит на своём телефоне, кому дарит. Даже вы не узнаете!") },
+  ];
+
   return (
     <>
       <Header active="home" />
       <main className="wrap">
         <section className="hero">
-          <h1>
-            Жаңа жылдық кешті <span className="gold">бірге қызықты</span> етейік!
-          </h1>
+          {lang === "ru" ? (
+            <h1>Сделаем новогодний праздник <span className="gold">весёлым вместе</span>!</h1>
+          ) : (
+            <h1>Жаңа жылдық кешті <span className="gold">бірге қызықты</span> етейік!</h1>
+          )}
           <p>
-            Онлайн Құпия Санта: достарыңыз басқа қалада болса да, ешкім кімге түскенін алдын ала білмейді.
-            Бәрі бір жерде.
+            {tr(
+              "Онлайн Құпия Санта: достарыңыз басқа қалада болса да, ешкім кімге түскенін алдын ала білмейді. Бәрі бір жерде.",
+              "Онлайн Тайный Санта: даже если друзья в других городах, никто заранее не узнает, кому дарит. Всё в одном месте."
+            )}
           </p>
           <div className="actions">
-            <Link href="/create" className="btn btn-red"><Icon name="plus" /> Құпия Санта ашу</Link>
-            <Link href="/join" className="btn btn-ghost"><Icon name="users" /> Қатысу коды арқылы кіру</Link>
+            <Link href="/create" className="btn btn-red"><Icon name="plus" /> {tr("Құпия Санта ашу", "Создать Тайного Санту")}</Link>
+            <Link href="/join" className="btn btn-ghost"><Icon name="users" /> {tr("Қатысу коды арқылы кіру", "Войти по коду")}</Link>
           </div>
           <MyParties />
         </section>
@@ -42,7 +50,7 @@ export default function Home() {
           {features.map((f) =>
             f.soon ? (
               <div key={f.title} className="feature">
-                <span className="soon">Жақында</span>
+                <span className="soon">{tr("Жақында", "Скоро")}</span>
                 <div className="ic"><Icon name={f.icon} size={30} stroke={1.6} /></div>
                 <h3>{f.title}</h3>
                 <p>{f.text}</p>
@@ -57,7 +65,7 @@ export default function Home() {
           )}
         </section>
 
-        <h2 id="how" className="section-title">Қалай жұмыс істейді?</h2>
+        <h2 id="how" className="section-title">{tr("Қалай жұмыс істейді?", "Как это работает?")}</h2>
         <section className="steps">
           {steps.map((s, i) => (
             <div key={s.t} className="step">
@@ -68,7 +76,9 @@ export default function Home() {
           ))}
         </section>
       </main>
-      <footer className="footer">© {new Date().getFullYear()} Jaña Jyl Party · Жаңа жылыңыз құтты болсын!</footer>
+      <footer className="footer">
+        © {new Date().getFullYear()} Jaña Jyl Party · {tr("Жаңа жылыңыз құтты болсын!", "С Новым годом!")}
+      </footer>
     </>
   );
 }

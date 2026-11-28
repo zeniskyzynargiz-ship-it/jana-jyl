@@ -10,7 +10,7 @@ export async function api<T = any>(url: string, init?: { method?: string; body?:
   let data: any = {};
   try { data = await res.json(); } catch {}
   if (!res.ok) {
-    const err: any = new Error(data?.error || "Байланыс қатесі. Интернетті тексеріңіз.");
+    const err: any = new Error(data?.error || (document.documentElement.lang === "ru" ? "Ошибка соединения. Проверьте интернет." : "Байланыс қатесі. Интернетті тексеріңіз."));
     err.code = data?.code;
     err.status = res.status;
     throw err;

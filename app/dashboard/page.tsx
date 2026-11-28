@@ -5,11 +5,13 @@ import { useRouter } from "next/navigation";
 import Header from "@/components/Header";
 import Icon from "@/components/Icon";
 import { api } from "@/lib/client";
+import { useTr } from "@/lib/lang";
 
 type Ev = { token: string; name: string; status: string; people: number; ready: number; requests: number };
 
 export default function Dashboard() {
   const router = useRouter();
+  const tr = useTr();
   const [user, setUser] = useState<{ name: string | null; email: string } | null>(null);
   const [events, setEvents] = useState<Ev[] | null>(null);
 
@@ -36,21 +38,21 @@ export default function Dashboard() {
         <div className="card">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
             <div>
-              <div className="muted small">Жеке кабинет</div>
-              <h1>Сәлем{user?.name ? `, ${user.name}` : ""}! 👋</h1>
+              <div className="muted small">{tr("Жеке кабинет", "Личный кабинет")}</div>
+              <h1>{tr("Сәлем", "Привет")}{user?.name ? `, ${user.name}` : ""}! 👋</h1>
               <div className="small muted">{user?.email}</div>
             </div>
-            <button className="linkbtn" onClick={logout}>Шығу</button>
+            <button className="linkbtn" onClick={logout}>{tr("Шығу", "Выйти")}</button>
           </div>
-          <Link href="/create" className="btn btn-red btn-block mt"><Icon name="plus" /> Жаңа Құпия Санта ашу</Link>
+          <Link href="/create" className="btn btn-red btn-block mt"><Icon name="plus" /> {tr("Жаңа Құпия Санта ашу", "Создать нового Тайного Санту")}</Link>
         </div>
 
         <div className="card">
-          <h2>Менің кештерім</h2>
+          <h2>{tr("Менің кештерім", "Мои праздники")}</h2>
           {events === null ? (
             <div className="center"><span className="spin" /></div>
           ) : events.length === 0 ? (
-            <p className="soft">Әзірге кеш жоқ. Жоғарыдағы батырма арқылы біріншісін ашыңыз 🎄</p>
+            <p className="soft">{tr("Әзірге кеш жоқ. Жоғарыдағы батырма арқылы біріншісін ашыңыз 🎄", "Праздников пока нет. Создайте первый кнопкой выше 🎄")}</p>
           ) : (
             <div className="ev-list">
               {events.map((e) => (
@@ -58,10 +60,10 @@ export default function Dashboard() {
                   <span>
                     <b>{e.name}</b>
                     <div className="small muted">
-                      {e.people} адам · {e.ready} дайын · {e.status === "drawn" ? "жеребе тартылды ✅" : "тілек жиналуда"}
+                      {e.people} {tr("адам", "чел.")} · {e.ready} {tr("дайын", "готовы")} · {e.status === "drawn" ? tr("жеребе тартылды ✅", "жеребьёвка проведена ✅") : tr("тілек жиналуда", "сбор желаний")}
                     </div>
                   </span>
-                  {e.requests > 0 ? <span className="badge" title="Жаңа хабарлар">{e.requests}</span> : <Icon name="arrow" size={18} />}
+                  {e.requests > 0 ? <span className="badge" title={tr("Жаңа хабарлар", "Новые сообщения")}>{e.requests}</span> : <Icon name="arrow" size={18} />}
                 </Link>
               ))}
             </div>

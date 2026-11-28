@@ -2,6 +2,11 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { AppError } from "./santa";
 import { secretToken } from "./codes";
+import { toRu } from "./errors-ru";
+
+async function msg(kk: string) {
+  return (await cookies()).get("jjp_lang")?.value === "ru" ? toRu(kk) : kk;
+}
 
 export const DEVICE_COOKIE = "jjp_device";
 
@@ -11,9 +16,9 @@ export async function handle(fn: () => Promise<unknown>) {
     return NextResponse.json(data ?? { ok: true }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     if (e instanceof AppError)
-      return NextResponse.json({ error: e.message, code: e.code }, { status: e.status });
+      return NextResponse.json({ error: await msg(e.message), code: e.code }, { status: e.status });
     console.error(e);
-    return NextResponse.json({ error: "Серверде қате шықты. Сәлден соң қайталап көріңіз." }, { status: 500 });
+    return NextResponse.json({ error: await msg("Серверде қате шықты. Сәлден соң қайталап көріңіз.") }, { status: 500 });
   }
 }
 
