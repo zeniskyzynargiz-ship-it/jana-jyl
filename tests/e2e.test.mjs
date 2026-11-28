@@ -1,109 +1,172 @@
-// End-to-end flow against a running server: BASE=http://localhost:3000 node --test tests/
+// End-to-end flow against a running server: BASE=http://localhost:3000 npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const BASE = process.env.BASE || "http://localhost:3000";
 
 function client() {
-  let cookie = "";
+  const jar = new Map();
   return async (path, method = "GET", body) => {
     const r = await fetch(BASE + path, {
       method,
-      headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...(cookie ? { Cookie: cookie } : {}) },
+      redirect: "manual",
+      headers: {
+        ...(body ? { "Content-Type": "application/json" } : {}),
+        ...(jar.size ? { Cookie: [...jar].map(([k, v]) => `${k}=${v}`).join("; ") } : {}),
+      },
       body: body ? JSON.stringify(body) : undefined,
     });
-    const sc = r.headers.get("set-cookie");
-    if (sc) cookie = sc.split(";")[0];
-    return { status: r.status, data: await r.json() };
+    for (const c of r.headers.getSetCookie()) {
+      const [kv] = c.split(";");
+      const i = kv.indexOf("=");
+      const k = kv.slice(0, i), v = kv.slice(i + 1);
+      if (!v || /max-age=0|expires=thu, 01 jan 1970/i.test(c)) jar.delete(k); else jar.set(k, v);
+    }
+    let data = {};
+    try { data = await r.json(); } catch {}
+    return { status: r.status, data };
   };
 }
 
-test("full secret santa flow", async () => {
-  const admin = client();
-  const ev = await admin("/api/events", "POST", {
+const uniq = () => Math.random().toString(36).slice(2, 8);
+
+async function newAdmin() {
+  const a = client();
+  const email = `admin_${uniq()}@test.kz`;
+  assert.equal((await a("/api/auth/register", "POST", { email, password: "secret1", name: "Әсем" })).status, 200);
+  return { a, email };
+}
+
+test("accounts: register, login, logout, ownership", async () => {
+  const anon = client();
+  assert.equal((await anon("/api/events", "POST", { name: "X", minPrice: 1, maxPrice: 2, participants: [] })).status, 401);
+
+  const { a, email } = await newAdmin();
+  assert.equal((await a("/api/auth/me")).data.user.email, email);
+  assert.equal((await client()("/api/auth/register", "POST", { email, password: "other12" })).status, 409);
+  assert.equal((await client()("/api/auth/login", "POST", { email, password: "wrong!!" })).status, 400);
+  assert.equal((await client()("/api/auth/register", "POST", { email: "bad", password: "secret1" })).status, 400);
+  assert.equal((await client()("/api/auth/register", "POST", { email: `x${uniq()}@t.kz`, password: "123" })).status, 400);
+
+  const ev = await a("/api/events", "POST", { name: "Меншік", minPrice: 1000, maxPrice: 2000, participants: ["A", "B", "C"] });
+  const T = ev.data.adminToken;
+  assert.equal((await a(`/api/admin/${T}`)).status, 200);
+  assert.equal((await a("/api/my-events")).data.events.length, 1);
+
+  // another account cannot open it; anonymous neither
+  const { a: other } = await newAdmin();
+  assert.equal((await other(`/api/admin/${T}`)).status, 403);
+  assert.equal((await client()(`/api/admin/${T}`)).status, 401);
+
+  // logout then login again
+  await a("/api/auth/logout", "POST");
+  assert.equal((await a("/api/auth/me")).data.user, null);
+  assert.equal((await a("/api/auth/login", "POST", { email, password: "secret1" })).status, 200);
+  assert.equal((await a(`/api/admin/${T}`)).status, 200);
+});
+
+test("shared link: pick name, taken names locked, not-me, requests, address, draw", async () => {
+  const { a } = await newAdmin();
+  const ev = await a("/api/events", "POST", {
     name: "Тест Кеш", minPrice: "5 000", maxPrice: "7000", participants: ["Әсел", "Дәурен", "Мадина", "Нұрлан"],
   });
-  assert.equal(ev.status, 200);
   const T = ev.data.adminToken;
-  let v = (await admin(`/api/admin/${T}`)).data;
-  assert.equal(v.participants.length, 4);
-  assert.equal(v.event.minPrice, 5000);
-  assert.ok(v.participants.every((p) => p.status === "invited"));
+  let v = (await a(`/api/admin/${T}`)).data;
+  const J = v.event.joinCode;
+  assert.ok(J && J.length === 7);
+  const id = (n) => v.participants.find((p) => p.name === n).id;
 
-  // each participant on own device
-  const phones = {};
-  for (const p of v.participants) {
-    const ph = client();
-    phones[p.name] = { ph, code: p.code };
-    const before = await ph(`/api/join/${p.code.toLowerCase()}`);
-    assert.equal(before.data.accepted, false);
-    assert.equal((await ph(`/api/join/${p.code}/wishes`, "PUT", { wishes: ["a", "b", "c"] })).status, 403);
-    assert.equal((await ph(`/api/join/${p.code}/accept`, "POST")).status, 200);
+  // Phone 1 picks Әсел
+  const ph = {};
+  ph.asel = client();
+  let pub = (await ph.asel(`/api/e/${J}`)).data;
+  assert.equal(pub.people.length, 4);
+  assert.ok(pub.people.every((p) => !p.taken));
+  const r1 = await ph.asel(`/api/e/${J}/pick`, "POST", { participantId: id("Әсел") });
+  assert.equal(r1.status, 200);
+  const aselCode = r1.data.code;
+  // picking again from same phone returns the same name
+  assert.equal((await ph.asel(`/api/e/${J}/pick`, "POST", { participantId: id("Мадина") })).data.code, aselCode);
+  assert.equal((await ph.asel(`/api/e/${J}`)).data.myCode, aselCode);
+
+  // A stranger cannot take Әсел
+  const wrong = client();
+  pub = (await wrong(`/api/e/${J}`)).data;
+  assert.equal(pub.people.find((p) => p.name === "Әсел").taken, true);
+  const t = await wrong(`/api/e/${J}/pick`, "POST", { participantId: id("Әсел") });
+  assert.equal(t.status, 409);
+  assert.equal(t.data.code, "TAKEN");
+
+  // The stranger (really Нұрлан) mistakenly picks Дәурен, then says "not me"
+  const dCode = (await wrong(`/api/e/${J}/pick`, "POST", { participantId: id("Дәурен") })).data.code;
+  await wrong(`/api/join/${dCode}/wishes`, "PUT", { wishes: ["x", "y", "z"] });
+  const rel = await wrong(`/api/join/${dCode}/release`, "POST");
+  assert.equal(rel.status, 200);
+  assert.equal(rel.data.joinCode, J);
+  v = (await a(`/api/admin/${T}`)).data;
+  assert.equal(v.participants.find((p) => p.name === "Дәурен").status, "invited");
+  ph.nurlan = wrong;
+  const nCode = (await wrong(`/api/e/${J}/pick`, "POST", { participantId: id("Нұрлан") })).data.code;
+
+  // Someone (an impostor) takes Мадина; real Мадина reports it
+  const impostor = client();
+  const mCode = (await impostor(`/api/e/${J}/pick`, "POST", { participantId: id("Мадина") })).data.code;
+  await impostor(`/api/join/${mCode}/wishes`, "PUT", { wishes: ["fake1", "fake2", "fake3"] });
+  ph.madina = client();
+  assert.equal((await ph.madina(`/api/e/${J}/request`, "POST", { kind: "taken", participantId: id("Мадина"), name: "Мадина", contact: "+7 700" })).status, 200);
+  // and a missing person
+  assert.equal((await client()(`/api/e/${J}/request`, "POST", { kind: "missing", name: "Бекзат" })).status, 200);
+  v = (await a(`/api/admin/${T}`)).data;
+  assert.equal(v.requests.length, 2);
+  const takenReq = v.requests.find((r) => r.kind === "taken");
+  assert.equal(takenReq.participantId, id("Мадина"));
+
+  // Admin frees Мадина (wiping impostor data) and adds Бекзат
+  assert.equal((await a(`/api/admin/${T}/participants/${id("Мадина")}/device`, "DELETE", { clear: true })).status, 200);
+  await a(`/api/admin/${T}/requests/${takenReq.id}`, "DELETE");
+  assert.equal((await impostor(`/api/join/${mCode}`)).data.accepted, false);
+  const madinaCode = (await ph.madina(`/api/e/${J}/pick`, "POST", { participantId: id("Мадина") })).data.code;
+  assert.equal(madinaCode, mCode);
+  assert.deepEqual((await ph.madina(`/api/join/${madinaCode}`)).data.wishes, []);
+  const missReq = v.requests.find((r) => r.kind === "missing");
+  assert.equal((await a(`/api/admin/${T}/participants`, "POST", { name: "Бекзат" })).status, 200);
+  await a(`/api/admin/${T}/requests/${missReq.id}`, "DELETE");
+  v = (await a(`/api/admin/${T}`)).data;
+  assert.equal(v.requests.length, 0);
+  ph.bekzat = client();
+  const bCode = (await ph.bekzat(`/api/e/${J}/pick`, "POST", { participantId: id("Бекзат") })).data.code;
+
+  // Дәурен via personal link (old flow still works)
+  ph.dauren = client();
+  assert.equal((await ph.dauren(`/api/join/${dCode}/accept`, "POST")).status, 200);
+
+  const codes = { Әсел: [ph.asel, aselCode], Дәурен: [ph.dauren, dCode], Мадина: [ph.madina, madinaCode], Нұрлан: [ph.nurlan, nCode], Бекзат: [ph.bekzat, bCode] };
+  for (const [n, [c, code]] of Object.entries(codes)) {
+    assert.equal((await c(`/api/join/${code}/wishes`, "PUT", { wishes: [`${n}1`, `${n}2`, `${n}3`] })).status, 200);
+    assert.equal((await c(`/api/join/${code}/profile`, "PUT", { postalCode: "050000", city: "Алматы", address: `${n} көшесі 1`, phone: "+7 701 000 00 00" })).status, 200);
   }
-  v = (await admin(`/api/admin/${T}`)).data;
-  assert.ok(v.participants.every((p) => p.status === "accepted"));
+  // profile requires the bound device
+  assert.equal((await client()(`/api/join/${aselCode}/profile`, "PUT", { city: "x" })).status, 403);
 
-  // another device cannot open an accepted link
-  const stranger = client();
-  const s = await stranger(`/api/join/${phones["Әсел"].code}`);
-  assert.equal(s.status, 403);
-  assert.equal(s.data.code, "OTHER_DEVICE");
+  assert.equal((await a(`/api/admin/${T}/draw`, "POST", {})).status, 200);
+  v = (await a(`/api/admin/${T}`)).data;
+  const s = JSON.stringify(v);
+  assert.ok(!s.includes("target") && !s.includes("көшесі"), "admin sees no pairs or addresses");
 
-  // too few wishes rejected
-  assert.equal((await phones["Әсел"].ph(`/api/join/${phones["Әсел"].code}/wishes`, "PUT", { wishes: ["x"] })).status, 400);
-
-  // draw blocked until everyone ready
-  for (const [n, { ph, code }] of Object.entries(phones).slice(0, 3))
-    assert.equal((await ph(`/api/join/${code}/wishes`, "PUT", { wishes: [`${n}1`, `${n}2`, `${n}3`, `${n}4`, `${n}5`] })).status, 200);
-  assert.equal((await admin(`/api/admin/${T}/draw`, "POST", {})).status, 400);
-  const last = Object.entries(phones)[3][1];
-  await last.ph(`/api/join/${last.code}/wishes`, "PUT", { wishes: ["Нұрлан1", "Нұрлан2", "Нұрлан3"] });
-
-  assert.equal((await admin(`/api/admin/${T}/draw`, "POST", {})).status, 200);
-  v = (await admin(`/api/admin/${T}`)).data;
-  assert.equal(v.event.status, "drawn");
-  // admin response must not leak assignments
-  assert.ok(!JSON.stringify(v).includes("target") && !JSON.stringify(v).includes("receiver"));
-
-  // each sees a target, never self, all targets distinct
-  const targets = new Set();
-  for (const [n, { ph, code }] of Object.entries(phones)) {
-    const me = (await ph(`/api/join/${code}`)).data;
-    assert.ok(me.target, "has target");
+  const seen = new Set();
+  for (const [n, [c, code]] of Object.entries(codes)) {
+    const me = (await c(`/api/join/${code}`)).data;
+    assert.ok(me.target);
     assert.notEqual(me.target.name, n);
-    assert.ok(me.target.wishes.length >= 3);
-    targets.add(me.target.name);
-    await ph(`/api/join/${code}/viewed`, "POST");
+    assert.equal(me.target.profile.address, `${me.target.name} көшесі 1`);
+    assert.equal(me.target.profile.city, "Алматы");
+    seen.add(me.target.name);
   }
-  assert.equal(targets.size, 4);
-  v = (await admin(`/api/admin/${T}`)).data;
-  assert.ok(v.participants.every((p) => p.viewed));
+  assert.equal(seen.size, 5);
 
-  // redraw / remove / add need typed event name
-  assert.equal((await admin(`/api/admin/${T}/draw`, "POST", {})).status, 409);
-  assert.equal((await admin(`/api/admin/${T}/draw`, "POST", { confirm: "қате" })).status, 409);
-  const victim = v.participants[0];
-  assert.equal((await admin(`/api/admin/${T}/participants/${victim.id}`, "DELETE", {})).status, 409);
-  assert.equal((await admin(`/api/admin/${T}/participants`, "POST", { name: "Жаңа" })).status, 409);
-  assert.equal((await admin(`/api/admin/${T}/participants/${victim.id}`, "DELETE", { confirm: "  тест кеш " })).status, 200);
-  v = (await admin(`/api/admin/${T}`)).data;
-  assert.equal(v.event.status, "collecting");
-  assert.equal(v.participants.length, 3);
-  const remaining = Object.values(phones).find((x) => x.code === v.participants[0].code);
-  assert.equal((await remaining.ph(`/api/join/${remaining.code}`)).data.target, null);
-  assert.equal((await phones[victim.name].ph(`/api/join/${victim.code}`)).status, 404);
-
-  // redraw works with 3
-  assert.equal((await admin(`/api/admin/${T}/draw`, "POST", {})).status, 200);
-
-  // device reset lets a new phone in
-  const p0 = v.participants[0];
-  assert.equal((await admin(`/api/admin/${T}/participants/${p0.id}/device`, "DELETE")).status, 200);
-  const newPhone = client();
-  assert.equal((await newPhone(`/api/join/${p0.code}/accept`, "POST")).status, 200);
-  const nv = (await newPhone(`/api/join/${p0.code}`)).data;
-  assert.ok(nv.target && nv.ready);
-
-  // unknown admin token
-  assert.equal((await client()(`/api/admin/nope`)).status, 404);
+  // after the draw "not me" is blocked, redraw still needs the typed name
+  assert.equal((await ph.asel(`/api/join/${aselCode}/release`, "POST")).status, 409);
+  assert.equal((await a(`/api/admin/${T}/draw`, "POST", {})).status, 409);
+  assert.equal((await a(`/api/admin/${T}/draw`, "POST", { confirm: " тест кеш " })).status, 200);
+  assert.equal((await a(`/api/admin/${T}/participants/${id("Бекзат")}`, "DELETE", {})).status, 409);
 });

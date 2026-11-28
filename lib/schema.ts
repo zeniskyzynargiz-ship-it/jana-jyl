@@ -36,4 +36,44 @@ CREATE TABLE IF NOT EXISTS assignments (
   receiver_id BIGINT NOT NULL REFERENCES participants(id) ON DELETE CASCADE,
   PRIMARY KEY (event_id, giver_id)
 );
+
+-- ---- v2: accounts, shared invite link, address, requests ----
+CREATE TABLE IF NOT EXISTS users (
+  id            BIGSERIAL PRIMARY KEY,
+  email         TEXT NOT NULL UNIQUE,
+  name          TEXT,
+  password_hash TEXT,
+  google_sub    TEXT UNIQUE,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash  TEXT PRIMARY KEY,
+  user_id     BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  expires_at  TIMESTAMPTZ NOT NULL
+);
+
+ALTER TABLE events ADD COLUMN IF NOT EXISTS owner_id BIGINT REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE events ADD COLUMN IF NOT EXISTS join_code TEXT UNIQUE;
+CREATE INDEX IF NOT EXISTS events_owner_idx ON events(owner_id);
+
+ALTER TABLE participants ADD COLUMN IF NOT EXISTS postal_code TEXT;
+ALTER TABLE participants ADD COLUMN IF NOT EXISTS city TEXT;
+ALTER TABLE participants ADD COLUMN IF NOT EXISTS address TEXT;
+ALTER TABLE participants ADD COLUMN IF NOT EXISTS phone TEXT;
+
+-- "My name is missing" / "someone took my name" messages to the admin.
+CREATE TABLE IF NOT EXISTS requests (
+  id             BIGSERIAL PRIMARY KEY,
+  event_id       BIGINT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  kind           TEXT NOT NULL,              -- missing | taken
+  participant_id BIGINT REFERENCES participants(id) ON DELETE CASCADE,
+  name           TEXT NOT NULL,
+  contact        TEXT,
+  note           TEXT,
+  status         TEXT NOT NULL DEFAULT 'open', -- open | done
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS requests_event_idx ON requests(event_id, status);
 `;

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import LogoMark from "./Logo";
-import Icon from "./Icon";
+import UserMenu from "./UserMenu";
 
 export default function Header({ active }: { active?: string }) {
   return (
@@ -12,7 +12,7 @@ export default function Header({ active }: { active?: string }) {
         <Link href="/#how">Қалай жұмыс істейді?</Link>
         <Link href="/join" className={active === "join" ? "active" : ""}>Кодпен кіру</Link>
       </nav>
-      <Link href="/create" className="btn btn-red btn-sm">Бастау <Icon name="arrow" size={16} /></Link>
+      <UserMenu />
     </header>
   );
 }

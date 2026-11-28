@@ -1,7 +1,8 @@
 import { handle, body } from "@/lib/http";
 import { createEvent } from "@/lib/santa";
+import { requireUser } from "@/lib/auth";
 
 export async function POST(req: Request) {
   const b = await body(req);
-  return handle(() => createEvent(b));
+  return handle(async () => createEvent((await requireUser()).id, b));
 }

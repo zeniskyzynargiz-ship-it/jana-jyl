@@ -1,9 +1,9 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Header from "@/components/Header";
 import Icon from "@/components/Icon";
-import { api, rememberEvent } from "@/lib/client";
+import { api } from "@/lib/client";
 
 export default function CreatePage() {
   const router = useRouter();
@@ -14,6 +14,12 @@ export default function CreatePage() {
   const [people, setPeople] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+
+  useEffect(() => {
+    api<{ user: any }>("/api/auth/me")
+      .then((d) => { if (!d.user) router.replace("/login?mode=register&next=/create"); })
+      .catch(() => {});
+  }, [router]);
 
   const names = people.split(/\n|,/).map((s) => s.trim()).filter(Boolean);
 
@@ -27,9 +33,9 @@ export default function CreatePage() {
         method: "POST",
         body: { name, minPrice: min, maxPrice: max, exchangeDate: date, participants: names },
       });
-      rememberEvent({ token: r.adminToken, name });
       router.push(`/admin/${r.adminToken}?new=1`);
     } catch (e: any) {
+      if (e.code === "LOGIN_REQUIRED") return router.replace("/login?next=/create");
       setErr(e.message);
       setBusy(false);
     }
@@ -42,7 +48,7 @@ export default function CreatePage() {
       <main className="narrow">
         <form className="card" onSubmit={submit}>
           <h1>Құпия Санта ашу</h1>
-          <p className="soft" style={{ margin: 0 }}>Бір минутта дайын болады. Тіркелудің қажеті жоқ.</p>
+          <p className="soft" style={{ margin: 0 }}>Бір минутта дайын болады.</p>
 
           <label className="f" htmlFor="n">Кештің атауы</label>
           <input id="n" className="input" required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} placeholder="Мысалы: Отбасы 2027" />

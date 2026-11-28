@@ -1,15 +1,19 @@
 "use client";
 import { use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import ConfirmDialog from "@/components/ConfirmDialog";
+import { ProfileCard, ProfileLines, hasProfile, Profile } from "@/components/Profile";
 import Header from "@/components/Header";
 import Icon from "@/components/Icon";
 import { api, tenge } from "@/lib/client";
 
 type View = {
   code: string; name: string; accepted: boolean; wishes: string[]; ready: boolean; viewed: boolean;
-  event: { name: string; minPrice: number; maxPrice: number; exchangeDate: string | null; status: "collecting" | "drawn" };
+  event: { name: string; minPrice: number; maxPrice: number; exchangeDate: string | null; status: "collecting" | "drawn"; joinCode: string | null };
   limits: { minWishes: number; maxWishes: number };
-  target: null | { name: string; wishes: string[] };
+  profile: Profile;
+  target: null | { name: string; wishes: string[]; profile: Profile };
 };
 
 export default function ParticipantPage({ params }: { params: Promise<{ code: string }> }) {
@@ -21,6 +25,8 @@ export default function ParticipantPage({ params }: { params: Promise<{ code: st
   const [busy, setBusy] = useState(false);
   const [formErr, setFormErr] = useState("");
   const [opened, setOpened] = useState(false);
+  const [notMe, setNotMe] = useState(false);
+  const router = useRouter();
 
   const load = useCallback(async () => {
     try {
@@ -74,16 +80,47 @@ export default function ParticipantPage({ params }: { params: Promise<{ code: st
     finally { setBusy(false); }
   }
 
+  async function release() {
+    setBusy(true);
+    try {
+      const r = await api<{ joinCode: string | null }>(`/api/join/${code}/release`, { method: "POST" });
+      router.replace(r.joinCode ? `/e/${r.joinCode}` : "/");
+    } catch (e: any) { setFormErr(e.message); setBusy(false); setNotMe(false); }
+  }
+
   async function reveal() {
     setOpened(true);
     api(`/api/join/${code}/viewed`, { method: "POST" }).catch(() => {});
   }
 
+  const notMeLink =
+    v && v.accepted && v.event.status !== "drawn" ? (
+      <div className="center" style={{ marginTop: -6, marginBottom: 20 }}>
+        <button className="linkbtn" onClick={() => setNotMe(true)}>Бұл мен емеспін, атты қате таңдадым</button>
+      </div>
+    ) : v && !v.accepted && v.event.joinCode ? (
+      <div className="center" style={{ marginBottom: 20 }}>
+        <Link className="linkbtn" href={`/e/${v.event.joinCode}`}>Бұл мен емеспін, тізімнен өз атымды таңдаймын</Link>
+      </div>
+    ) : null;
+
   const shell = (children: React.ReactNode) => (
     <>
       <div className="scene dim" />
       <Header />
-      <main className="narrow">{children}</main>
+      <main className="narrow">
+        {children}
+        {notMeLink}
+      </main>
+      {notMe && v && (
+        <ConfirmDialog
+          title="Атты босату"
+          text={<>«{v.name}» аты босатылады, жазған тілектеріңіз бен мекенжайыңыз өшеді. Сосын тізімнен өз атыңызды таңдайсыз.</>}
+          actionLabel="Босату" busy={busy}
+          onClose={() => setNotMe(false)}
+          onConfirm={release}
+        />
+      )}
     </>
   );
 
@@ -174,6 +211,8 @@ export default function ParticipantPage({ params }: { params: Promise<{ code: st
     </div>
   );
 
+  const profileCard = <ProfileCard code={v.code} profile={v.profile} onSaved={load} />;
+
   // 3. Waiting for the draw
   if (event.status !== "drawn" || !v.target)
     return shell(
@@ -186,6 +225,7 @@ export default function ParticipantPage({ params }: { params: Promise<{ code: st
           {priceLine}
         </div>
         {myWishes}
+        {profileCard}
       </>
     );
 
@@ -216,11 +256,18 @@ export default function ParticipantPage({ params }: { params: Promise<{ code: st
                 <p className="muted">Тілектер жазылмаған.</p>
               )}
             </div>
+            {hasProfile(v.target.profile) && (
+              <div style={{ textAlign: "left", marginTop: 16 }}>
+                <h2 style={{ marginBottom: 0 }}>Сыйлықты қайда жіберу керек?</h2>
+                <ProfileLines p={v.target.profile} />
+              </div>
+            )}
             <div className="note" style={{ textAlign: "left" }}>Бұл құпия! Кімге түскеніңізді ешкімге айтпаңыз.</div>
           </>
         )}
       </div>
       {myWishes}
+      {profileCard}
     </>
   );
 }

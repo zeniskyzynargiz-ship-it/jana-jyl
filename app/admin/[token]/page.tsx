@@ -1,18 +1,20 @@
 "use client";
 import { use, useCallback, useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Header from "@/components/Header";
 import Icon from "@/components/Icon";
 import ConfirmDialog from "@/components/ConfirmDialog";
-import { api, rememberEvent, tenge } from "@/lib/client";
+import { api, tenge } from "@/lib/client";
 
 type Participant = {
   id: string; name: string; code: string;
   status: "invited" | "accepted" | "ready";
   wishCount: number; deviceBound: boolean; viewed: boolean;
 };
+type Req = { id: string; kind: "missing" | "taken"; name: string; contact: string | null; note: string | null; participantId: string | null };
 type View = {
-  event: { name: string; minPrice: number; maxPrice: number; exchangeDate: string | null; status: "collecting" | "drawn"; drawRound: number };
+  requests: Req[];
+  event: { joinCode: string; name: string; minPrice: number; maxPrice: number; exchangeDate: string | null; status: "collecting" | "drawn"; drawRound: number };
   participants: Participant[];
 };
 
@@ -28,7 +30,9 @@ type Dialog =
   | { kind: "cancel" }
   | { kind: "remove"; p: Participant }
   | { kind: "add"; name: string }
-  | { kind: "device"; p: Participant };
+  | { kind: "device"; p: Participant }
+  | { kind: "reqAdd"; r: Req }
+  | { kind: "reqFree"; r: Req; p: Participant };
 
 export default function AdminPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = use(params);
@@ -42,17 +46,19 @@ export default function AdminPage({ params }: { params: Promise<{ token: string 
   const [dErr, setDErr] = useState("");
   const [msg, setMsg] = useState("");
   const [copied, setCopied] = useState("");
+  const [wipe, setWipe] = useState(false);
+  const router = useRouter();
 
   const load = useCallback(async () => {
     try {
       const r = await api<View>(`/api/admin/${token}`);
       setV(r);
       setLoadErr("");
-      rememberEvent({ token, name: r.event.name });
     } catch (e: any) {
+      if (e.code === "LOGIN_REQUIRED") return router.replace(`/login?next=/admin/${token}`);
       setLoadErr(e.message);
     }
-  }, [token]);
+  }, [token, router]);
 
   useEffect(() => {
     setOrigin(window.location.origin);
@@ -71,8 +77,10 @@ export default function AdminPage({ params }: { params: Promise<{ token: string 
   const ready = participants.filter((p) => p.status === "ready").length;
   const viewed = participants.filter((p) => p.viewed).length;
   const canDraw = participants.length >= 3 && ready === participants.length;
-  const adminLink = `${origin}/admin/${token}`;
+  const shareLink = `${origin}/e/${event.joinCode}`;
   const linkFor = (p: Participant) => `${origin}/j/${p.code}`;
+  const groupText = `🎄 «${event.name}» Құпия Сантасына қосылыңыз! Сыйлық бағасы: ${tenge(event.minPrice)} – ${tenge(event.maxPrice)}.\nСілтемені ашып, тізімнен өз атыңызды таңдаңыз да, тілектеріңізді жазыңыз:\n${shareLink}`;
+  const findP = (id: string | null) => participants.find((p) => p.id === id);
 
   async function copy(text: string, key: string) {
     try { await navigator.clipboard.writeText(text); setCopied(key); setTimeout(() => setCopied(""), 1500); } catch {}
@@ -102,19 +110,55 @@ export default function AdminPage({ params }: { params: Promise<{ token: string 
       <Header />
       <main className="narrow">
         {isNew && (
-          <div className="card" style={{ borderColor: "rgba(244,207,138,.5)" }}>
-            <h2>🎉 Кеш ашылды!</h2>
-            <p className="soft small" style={{ margin: 0 }}>
-              Бұл бет тек сізге арналған. Сілтемесін сақтап қойыңыз: басқа телефоннан осы арқылы ғана кіре аласыз.
-            </p>
-            <div className="linkbox">
-              <input className="input" readOnly value={adminLink} onFocus={(e) => e.target.select()} />
-              <button className="btn btn-ghost btn-sm" onClick={() => copy(adminLink, "admin")}>
-                <Icon name={copied === "admin" ? "check" : "copy"} size={16} />
-              </button>
-            </div>
+          <div className="note" style={{ marginTop: 0, marginBottom: 20 }}>
+            🎉 Кеш ашылды! Төмендегі ортақ сілтемені достарыңыздың WhatsApp тобына жіберіңіз. Кеш «Менің кештерім» бөлімінде сақталды.
           </div>
         )}
+
+        {v.requests.length > 0 && (
+          <div className="card" style={{ borderColor: "rgba(244,207,138,.6)" }}>
+            <h2>🔔 Жаңа хабарлар <span className="badge">{v.requests.length}</span></h2>
+            {v.requests.map((r) => {
+              const p = findP(r.participantId);
+              return (
+                <div key={r.id} className="req">
+                  {r.kind === "taken" ? (
+                    <div><b>{r.name}</b>: «менің атымды басқа біреу таңдап қойған» дейді.</div>
+                  ) : (
+                    <div><b>{r.name}</b>: «менің атым тізімде жоқ» дейді.</div>
+                  )}
+                  {r.contact && <div className="small soft">Байланыс: {r.contact}</div>}
+                  <div className="acts">
+                    {r.kind === "taken" && p && (
+                      <button className="btn btn-red btn-sm" onClick={() => { setDErr(""); setDialog({ kind: "reqFree", r, p }); }}>«{p.name}» атын босату</button>
+                    )}
+                    {r.kind === "missing" && (
+                      <button className="btn btn-red btn-sm" onClick={() => { setDErr(""); setDialog({ kind: "reqAdd", r }); }}>Тізімге қосу</button>
+                    )}
+                    <button className="btn btn-ghost btn-sm" onClick={() => run(() => api(`/api/admin/${token}/requests/${r.id}`, { method: "DELETE" }), "Хабар жабылды.")}>Жабу</button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="card">
+          <h2>📨 Ортақ шақыру сілтемесі</h2>
+          <p className="soft small" style={{ marginTop: 0 }}>
+            Бір сілтемені топқа жібересіз. Әркім ашып, тізімнен өз атын таңдайды. Таңдалған атты басқа ешкім ала алмайды.
+          </p>
+          <div className="linkbox">
+            <input className="input" readOnly value={shareLink} onFocus={(e) => e.target.select()} />
+            <button className="btn btn-ghost btn-sm" onClick={() => copy(groupText, "share")} title="Көшіру">
+              <Icon name={copied === "share" ? "check" : "copy"} size={16} />
+            </button>
+          </div>
+          <a className="btn btn-red btn-block mt" href={`https://wa.me/?text=${encodeURIComponent(groupText)}`} target="_blank" rel="noreferrer">
+            <Icon name="share" /> WhatsApp-қа жіберу
+          </a>
+          <div className="small muted" style={{ marginTop: 8 }}>Кеш коды: <b style={{ letterSpacing: 2 }}>{event.joinCode}</b></div>
+        </div>
 
         <div className="card">
           <div className="muted small">Админ беті</div>
@@ -171,7 +215,7 @@ export default function AdminPage({ params }: { params: Promise<{ token: string 
         <div className="card">
           <h2>Қатысушылар</h2>
           <p className="soft small" style={{ marginTop: 0 }}>
-            Әр адамға өз сілтемесін жіберіңіз. <span style={{ color: "#9cc0ff" }}>Көк</span> — шақыруды қабылдады, <span style={{ color: "#8ef0c2" }}>жасыл</span> — тілектерін жазды.
+            Қаласаңыз, әр адамға жеке сілтеме де жібере аласыз. <span style={{ color: "#9cc0ff" }}>Көк</span> — шақыруды қабылдады, <span style={{ color: "#8ef0c2" }}>жасыл</span> — тілектерін жазды.
           </p>
           <ul className="plist">
             {participants.map((p) => (
@@ -187,13 +231,13 @@ export default function AdminPage({ params }: { params: Promise<{ token: string 
                 <span className={`pill ${p.status}`}><span className="dot" />{STATUS[p.status]}</span>
                 <span className="pact">
                   <a className="btn btn-ghost btn-sm" href={`https://wa.me/?text=${encodeURIComponent(waText(p))}`} target="_blank" rel="noreferrer" title="WhatsApp арқылы жіберу">
-                    <Icon name="share" size={16} /> WhatsApp
+                    <Icon name="share" size={16} />
                   </a>
                   <button className="btn btn-ghost btn-sm" title="Сілтемені көшіру" onClick={() => copy(waText(p), p.id)}>
                     <Icon name={copied === p.id ? "check" : "copy"} size={16} />
                   </button>
                   {p.deviceBound && (
-                    <button className="btn btn-ghost btn-sm" title="Басқа телефоннан кіруге рұқсат беру" onClick={() => { setDErr(""); setDialog({ kind: "device", p }); }}>
+                    <button className="btn btn-ghost btn-sm" title="Атты босату / жаңа телефон" onClick={() => { setDErr(""); setWipe(false); setDialog({ kind: "device", p }); }}>
                       <Icon name="phone" size={16} />
                     </button>
                   )}
@@ -265,11 +309,44 @@ export default function AdminPage({ params }: { params: Promise<{ token: string 
       )}
       {dialog?.kind === "device" && (
         <ConfirmDialog
-          title="Жаңа телефоннан кіруге рұқсат"
-          text={<>{dialog.p.name} шақыруды бір телефонда қабылдаған. Егер ол телефонын ауыстырса, осыны басыңыз: сілтемесін келесі ашқан телефон есте қалады. Тілектері сақталады.</>}
-          actionLabel="Рұқсат беру" busy={busy} error={dErr}
+          title={`«${dialog.p.name}» атын босату`}
+          text={<>
+            Ат босаған соң, оны келесі таңдаған телефон есте қалады. Адам телефонын ауыстырса, тілектері сақталады.
+            <label style={{ display: "flex", gap: 10, alignItems: "flex-start", marginTop: 14, color: "var(--ink)" }}>
+              <input type="checkbox" checked={wipe} onChange={(e) => setWipe(e.target.checked)} style={{ marginTop: 4 }} />
+              <span>Бұл атты басқа біреу қате таңдаған. Ол жазған тілектер мен мекенжайды да өшіру.</span>
+            </label>
+          </>}
+          actionLabel="Босату" busy={busy} error={dErr}
           onClose={() => setDialog(null)}
-          onConfirm={() => run(() => api(`/api/admin/${token}/participants/${dialog.p.id}/device`, { method: "DELETE" }), `${dialog.p.name} енді жаңа телефоннан кіре алады.`)}
+          onConfirm={() => run(() => api(`/api/admin/${token}/participants/${dialog.p.id}/device`, { method: "DELETE", body: { clear: wipe } }), `«${dialog.p.name}» аты босатылды.`)}
+        />
+      )}
+      {dialog?.kind === "reqFree" && (
+        <ConfirmDialog
+          title={`«${dialog.p.name}» атын босату`}
+          text={<>Атты қазір кім таңдап қойса, сол адамның тілектері мен мекенжайы өшеді. Сосын {dialog.r.name} ортақ сілтемені қайта ашып, өз атын таңдайды.</>}
+          actionLabel="Босату" busy={busy} error={dErr}
+          onClose={() => setDialog(null)}
+          onConfirm={() => run(async () => {
+            await api(`/api/admin/${token}/participants/${dialog.p.id}/device`, { method: "DELETE", body: { clear: true } });
+            await api(`/api/admin/${token}/requests/${dialog.r.id}`, { method: "DELETE" });
+          }, `«${dialog.p.name}» аты босатылды. ${dialog.r.name} сілтемені қайта ашсын.`)}
+        />
+      )}
+      {dialog?.kind === "reqAdd" && (
+        <ConfirmDialog
+          title={`${dialog.r.name} тізімге қосылсын ба?`}
+          text={drawn
+            ? <>Жеребе тартылған. Жаңа адам қосылса, жеребе нәтижесі <b>толық жойылады</b> және қайта тартылады.</>
+            : <>{dialog.r.name} тізімге қосылады, сосын ол ортақ сілтемеден өз атын таңдайды.</>}
+          mustType={drawn ? event.name : undefined}
+          actionLabel="Қосу" busy={busy} error={dErr}
+          onClose={() => setDialog(null)}
+          onConfirm={(typed) => run(async () => {
+            await api(`/api/admin/${token}/participants`, { method: "POST", body: { name: dialog.r.name, confirm: typed } });
+            await api(`/api/admin/${token}/requests/${dialog.r.id}`, { method: "DELETE" });
+          }, `${dialog.r.name} қосылды.`)}
         />
       )}
     </>

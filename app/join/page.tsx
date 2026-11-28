@@ -13,9 +13,9 @@ export default function JoinPage() {
       <div className="scene dim" />
       <Header active="join" />
       <main className="narrow">
-        <form className="card center" onSubmit={(e) => { e.preventDefault(); if (clean.length >= 4) router.push(`/j/${clean}`); }}>
+        <form className="card center" onSubmit={(e) => { e.preventDefault(); if (clean.length >= 4) router.push(clean.length === 7 ? `/e/${clean}` : `/j/${clean}`); }}>
           <h1>Қатысу коды арқылы кіру</h1>
-          <p className="soft">Кеш иесі жіберген 6 таңбалы кодты жазыңыз.</p>
+          <p className="soft">Кеш иесі жіберген кодты жазыңыз.</p>
           <input className="input code-input" maxLength={8} value={code} onChange={(e) => setCode(e.target.value)} placeholder="ABC123" autoCapitalize="characters" autoComplete="off" aria-label="Код" />
           <button className="btn btn-red btn-block mt" disabled={clean.length < 4}><Icon name="arrow" /> Кіру</button>
         </form>

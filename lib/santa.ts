@@ -16,6 +16,8 @@ export class AppError extends Error {
 type EventRow = {
   id: string;
   admin_token: string;
+  owner_id: string | null;
+  join_code: string | null;
   name: string;
   min_price: number;
   max_price: number;
@@ -36,6 +38,10 @@ type PRow = {
   wishes: string[];
   ready_at: string | null;
   viewed_at: string | null;
+  postal_code: string | null;
+  city: string | null;
+  address: string | null;
+  phone: string | null;
 };
 
 const clean = (s: unknown, max: number) =>
@@ -84,7 +90,7 @@ async function insertParticipant(c: { query: Function }, eventId: string, name: 
 
 // ---------- Admin ----------
 
-export async function createEvent(input: {
+export async function createEvent(ownerId: string, input: {
   name: unknown;
   minPrice: unknown;
   maxPrice: unknown;
@@ -104,19 +110,51 @@ export async function createEvent(input: {
   return tx(async (c) => {
     const token = secretToken();
     const ev = await c.query(
-      "INSERT INTO events (admin_token, name, min_price, max_price, exchange_date) VALUES ($1,$2,$3,$4,$5) RETURNING id",
-      [token, name, min, max, exchangeDate]
+      "INSERT INTO events (admin_token, name, min_price, max_price, exchange_date, owner_id, join_code) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id",
+      [token, name, min, max, exchangeDate, ownerId, inviteCode(7)]
     );
     for (const n of names) await insertParticipant(c, ev.rows[0].id, n);
     return { adminToken: token };
   });
 }
 
-async function eventByToken(token: string, c?: { query: Function }, lock = false): Promise<EventRow> {
+/** Loads an event for its admin. Events made before accounts existed are claimed by the first signed-in opener. */
+async function eventByToken(token: string, userId: string, c?: { query: Function }, lock = false): Promise<EventRow> {
   const sql = `SELECT * FROM events WHERE admin_token = $1${lock ? " FOR UPDATE" : ""}`;
   const rows = c ? (await c.query(sql, [token])).rows : await query<EventRow>(sql, [token]);
-  if (!rows[0]) throw new AppError(404, "Кеш табылмады. Сілтемені тексеріңіз.");
-  return rows[0];
+  const ev: EventRow | undefined = rows[0];
+  if (!ev) throw new AppError(404, "Кеш табылмады. Сілтемені тексеріңіз.");
+  if (!ev.owner_id) {
+    const q = "UPDATE events SET owner_id = $2 WHERE id = $1 AND owner_id IS NULL";
+    c ? await c.query(q, [ev.id, userId]) : await query(q, [ev.id, userId]);
+    ev.owner_id = userId;
+  }
+  if (String(ev.owner_id) !== String(userId))
+    throw new AppError(403, "Бұл кеш басқа аккаунтқа тиесілі. Кешті ашқан аккаунтпен кіріңіз.", "NOT_OWNER");
+  if (!ev.join_code) {
+    for (let i = 0; i < 5 && !ev.join_code; i++) {
+      const code = inviteCode(7);
+      const q = "UPDATE events SET join_code = $2 WHERE id = $1 AND join_code IS NULL";
+      try {
+        c ? await c.query(q, [ev.id, code]) : await query(q, [ev.id, code]);
+        ev.join_code = code;
+      } catch (e: any) {
+        if (e?.code !== "23505") throw e;
+      }
+    }
+  }
+  return ev;
+}
+
+export async function myEvents(userId: string) {
+  return query<{ token: string; name: string; status: string; people: number; ready: number; requests: number; created_at: string }>(
+    `SELECT e.admin_token AS token, e.name, e.status, e.created_at,
+            (SELECT count(*)::int FROM participants p WHERE p.event_id = e.id) AS people,
+            (SELECT count(*)::int FROM participants p WHERE p.event_id = e.id AND p.ready_at IS NOT NULL) AS ready,
+            (SELECT count(*)::int FROM requests r WHERE r.event_id = e.id AND r.status = 'open') AS requests
+       FROM events e WHERE e.owner_id = $1 ORDER BY e.created_at DESC LIMIT 100`,
+    [userId]
+  );
 }
 
 function participantStatus(p: PRow) {
@@ -126,14 +164,23 @@ function participantStatus(p: PRow) {
 }
 
 /** Admin view. Deliberately never reads the assignments table. */
-export async function adminView(token: string) {
-  const ev = await eventByToken(token);
+export async function adminView(token: string, userId: string) {
+  const ev = await eventByToken(token, userId);
   const ps = await query<PRow>(
     "SELECT * FROM participants WHERE event_id = $1 ORDER BY created_at, id",
     [ev.id]
   );
+  const reqs = await query<{ id: string; kind: string; name: string; contact: string | null; note: string | null; participant_id: string | null; created_at: string }>(
+    "SELECT id::text AS id, kind, name, contact, note, participant_id::text AS participant_id, created_at FROM requests WHERE event_id = $1 AND status = 'open' ORDER BY created_at",
+    [ev.id]
+  );
   return {
+    requests: reqs.map((r) => ({
+      id: r.id, kind: r.kind, name: r.name, contact: r.contact, note: r.note,
+      participantId: r.participant_id, createdAt: r.created_at,
+    })),
     event: {
+      joinCode: ev.join_code,
       name: ev.name,
       minPrice: ev.min_price,
       maxPrice: ev.max_price,
@@ -169,11 +216,11 @@ function requireConfirm(ev: EventRow, confirm: unknown) {
     );
 }
 
-export async function addParticipant(token: string, rawName: unknown, confirm?: unknown) {
+export async function addParticipant(token: string, userId: string, rawName: unknown, confirm?: unknown) {
   const name = clean(rawName, 40);
   if (!name) throw new AppError(400, "Есімді жазыңыз");
   return tx(async (c) => {
-    const ev = await eventByToken(token, c, true);
+    const ev = await eventByToken(token, userId, c, true);
     const existing = (await c.query("SELECT name FROM participants WHERE event_id = $1", [ev.id])).rows;
     if (existing.length >= MAX_PEOPLE) throw new AppError(400, `Ең көбі ${MAX_PEOPLE} адам`);
     if (existing.some((r: any) => r.name.toLocaleLowerCase("kk") === name.toLocaleLowerCase("kk")))
@@ -187,9 +234,9 @@ export async function addParticipant(token: string, rawName: unknown, confirm?: 
   });
 }
 
-export async function removeParticipant(token: string, id: string, confirm?: unknown) {
+export async function removeParticipant(token: string, userId: string, id: string, confirm?: unknown) {
   return tx(async (c) => {
-    const ev = await eventByToken(token, c, true);
+    const ev = await eventByToken(token, userId, c, true);
     if (ev.status === "drawn") {
       requireConfirm(ev, confirm);
       await resetDraw(c, ev.id);
@@ -200,20 +247,33 @@ export async function removeParticipant(token: string, id: string, confirm?: unk
   });
 }
 
-/** Lets a participant open their link on a new phone. */
-export async function resetDevice(token: string, id: string) {
-  const ev = await eventByToken(token);
+const CLEAR_PERSON = `device_token = NULL, accepted_at = NULL, wishes = '[]'::jsonb, ready_at = NULL,
+  postal_code = NULL, city = NULL, address = NULL, phone = NULL, viewed_at = NULL`;
+
+/**
+ * Frees a participant's name.
+ * clear=false: same person, new phone (wishes kept).
+ * clear=true: the name was taken by someone else, so their data is wiped too.
+ */
+export async function resetDevice(token: string, userId: string, id: string, clear = false) {
+  const ev = await eventByToken(token, userId);
   const r = await query(
-    "UPDATE participants SET device_token = NULL WHERE id = $1 AND event_id = $2 RETURNING id",
+    `UPDATE participants SET ${clear ? CLEAR_PERSON : "device_token = NULL"} WHERE id = $1 AND event_id = $2 RETURNING id`,
     [id, ev.id]
   );
   if (!r.length) throw new AppError(404, "Қатысушы табылмады");
   return { ok: true };
 }
 
-export async function runDraw(token: string, confirm?: unknown) {
+export async function closeRequest(token: string, userId: string, reqId: string) {
+  const ev = await eventByToken(token, userId);
+  await query("UPDATE requests SET status = 'done' WHERE id = $1 AND event_id = $2", [reqId, ev.id]);
+  return { ok: true };
+}
+
+export async function runDraw(token: string, userId: string, confirm?: unknown) {
   return tx(async (c) => {
-    const ev = await eventByToken(token, c, true);
+    const ev = await eventByToken(token, userId, c, true);
     if (ev.status === "drawn") requireConfirm(ev, confirm);
     const ps: PRow[] = (
       await c.query("SELECT * FROM participants WHERE event_id = $1 ORDER BY id", [ev.id])
@@ -237,9 +297,9 @@ export async function runDraw(token: string, confirm?: unknown) {
   });
 }
 
-export async function cancelDraw(token: string, confirm: unknown) {
+export async function cancelDraw(token: string, userId: string, confirm: unknown) {
   return tx(async (c) => {
-    const ev = await eventByToken(token, c, true);
+    const ev = await eventByToken(token, userId, c, true);
     if (ev.status !== "drawn") return { ok: true };
     requireConfirm(ev, confirm);
     await resetDraw(c, ev.id);
@@ -251,8 +311,8 @@ export async function cancelDraw(token: string, confirm: unknown) {
 
 async function participantForDevice(rawCode: string, device: string | null, opts: { allowUnbound: boolean }) {
   const code = normalizeCode(rawCode);
-  const rows = await query<PRow & { ev_name: string; min_price: number; max_price: number; exchange_date: string | null; ev_status: string }>(
-    `SELECT p.*, e.name AS ev_name, e.min_price, e.max_price, e.exchange_date, e.status AS ev_status
+  const rows = await query<PRow & { ev_name: string; min_price: number; max_price: number; exchange_date: string | null; ev_status: string; join_code: string | null }>(
+    `SELECT p.*, e.name AS ev_name, e.min_price, e.max_price, e.exchange_date, e.status AS ev_status, e.join_code
        FROM participants p JOIN events e ON e.id = p.event_id WHERE p.code = $1`,
     [code]
   );
@@ -282,22 +342,23 @@ export async function participantView(rawCode: string, device: string | null) {
       maxPrice: p.max_price,
       exchangeDate: p.exchange_date,
       status: p.ev_status,
+      joinCode: p.join_code,
     },
     limits: { minWishes: MIN_WISHES, maxWishes: MAX_WISHES },
-    target: null as null | { name: string; wishes: string[] },
+    profile: profileOf(p),
+    target: null as null | { name: string; wishes: string[]; profile: Profile },
     viewed: !!p.viewed_at,
   };
   if (!base.accepted) {
     // Not yet accepted on this device: show only the invitation, nothing else.
-    return { ...base, wishes: [] };
+    return { ...base, wishes: [], profile: profileOf({} as PRow) };
   }
   if (p.ev_status === "drawn") {
-    const t = await query<{ name: string; wishes: string[] }>(
-      `SELECT r.name, r.wishes FROM assignments a JOIN participants r ON r.id = a.receiver_id
-        WHERE a.giver_id = $1`,
+    const t = await query<PRow>(
+      `SELECT r.* FROM assignments a JOIN participants r ON r.id = a.receiver_id WHERE a.giver_id = $1`,
       [p.id]
     );
-    if (t[0]) base.target = { name: t[0].name, wishes: t[0].wishes || [] };
+    if (t[0]) base.target = { name: t[0].name, wishes: t[0].wishes || [], profile: profileOf(t[0]) };
   }
   return base;
 }
@@ -325,6 +386,90 @@ export async function saveWishes(rawCode: string, device: string | null, wishes:
 export async function markViewed(rawCode: string, device: string | null) {
   const p = await participantForDevice(rawCode, device, { allowUnbound: false });
   await query("UPDATE participants SET viewed_at = COALESCE(viewed_at, now()) WHERE id = $1", [p.id]);
+  return { ok: true };
+}
+
+type Profile = { postalCode: string; city: string; address: string; phone: string };
+function profileOf(p: Partial<PRow>): Profile {
+  return { postalCode: p.postal_code || "", city: p.city || "", address: p.address || "", phone: p.phone || "" };
+}
+
+/** Optional mailing address and phone, visible only to the person who gives this participant a gift. */
+export async function saveProfile(rawCode: string, device: string | null, b: any) {
+  const p = await participantForDevice(rawCode, device, { allowUnbound: false });
+  const postal = clean(b?.postalCode, 12).replace(/[^\d\s-]/g, "");
+  const phone = clean(b?.phone, 24).replace(/[^\d+\s()-]/g, "");
+  await query(
+    "UPDATE participants SET postal_code = $2, city = $3, address = $4, phone = $5 WHERE id = $1",
+    [p.id, postal || null, clean(b?.city, 60) || null, clean(b?.address, 200) || null, phone || null]
+  );
+  return { ok: true };
+}
+
+// ---------- Shared event link: pick your own name ----------
+
+async function eventByJoinCode(raw: string) {
+  const code = normalizeCode(raw);
+  const rows = await query<EventRow>("SELECT * FROM events WHERE join_code = $1", [code]);
+  if (!rows[0]) throw new AppError(404, "Мұндай кеш табылмады. Сілтемені тексеріңіз.", "NOT_FOUND");
+  return rows[0];
+}
+
+export async function publicEvent(joinCode: string, device: string | null) {
+  const ev = await eventByJoinCode(joinCode);
+  const ps = await query<PRow>("SELECT * FROM participants WHERE event_id = $1 ORDER BY name", [ev.id]);
+  const mine = device ? ps.find((p) => p.device_token === device) : undefined;
+  return {
+    event: { name: ev.name, minPrice: ev.min_price, maxPrice: ev.max_price, exchangeDate: ev.exchange_date, status: ev.status, joinCode: ev.join_code },
+    people: ps.map((p) => ({ id: String(p.id), name: p.name, taken: !!p.device_token })),
+    myCode: mine?.code ?? null,
+  };
+}
+
+/** Claim a free name from the list. A taken name cannot be picked by anyone else. */
+export async function pickName(joinCode: string, participantId: unknown, device: string) {
+  const ev = await eventByJoinCode(joinCode);
+  return tx(async (c) => {
+    const mine = (await c.query("SELECT code FROM participants WHERE event_id = $1 AND device_token = $2", [ev.id, device])).rows[0];
+    if (mine) return { code: mine.code as string };
+    const r = await c.query(
+      `UPDATE participants SET device_token = $3, accepted_at = COALESCE(accepted_at, now())
+        WHERE id = $1 AND event_id = $2 AND device_token IS NULL RETURNING code`,
+      [String(participantId ?? ""), ev.id, device]
+    );
+    if (!r.rows[0])
+      throw new AppError(409, "Бұл атты біреу таңдап қойған. Бұл сіздің атыңыз болса, төмендегі «Менің атымды басқа біреу таңдап қойған» батырмасын басыңыз.", "TAKEN");
+    return { code: r.rows[0].code as string };
+  });
+}
+
+/** "I picked the wrong name": frees it again. Only before the draw; after it the admin decides. */
+export async function releaseName(rawCode: string, device: string | null) {
+  const p = await participantForDevice(rawCode, device, { allowUnbound: false });
+  if (p.ev_status === "drawn")
+    throw new AppError(409, "Жеребе тартылып қойған. Кеш иесіне хабарлаңыз.", "DRAWN");
+  await query(`UPDATE participants SET ${CLEAR_PERSON} WHERE id = $1`, [p.id]);
+  return { ok: true, joinCode: p.join_code };
+}
+
+/** Message to the admin: my name is missing, or someone else took it. */
+export async function createRequest(joinCode: string, b: any) {
+  const ev = await eventByJoinCode(joinCode);
+  const kind = b?.kind === "taken" ? "taken" : "missing";
+  const name = clean(b?.name, 40);
+  if (!name) throw new AppError(400, "Есіміңізді жазыңыз");
+  let participantId: string | null = null;
+  if (kind === "taken") {
+    const r = await query<{ id: string }>("SELECT id::text AS id FROM participants WHERE id = $1 AND event_id = $2", [String(b?.participantId ?? ""), ev.id]);
+    if (!r[0]) throw new AppError(400, "Тізімнен өз атыңызды таңдаңыз");
+    participantId = r[0].id;
+  }
+  const open = await query("SELECT 1 FROM requests WHERE event_id = $1 AND status = 'open'", [ev.id]);
+  if (open.length >= 30) throw new AppError(429, "Кеш иесіне хабар тым көп жіберілді. Оған тікелей хабарласыңыз.");
+  await query(
+    "INSERT INTO requests (event_id, kind, participant_id, name, contact, note) VALUES ($1,$2,$3,$4,$5,$6)",
+    [ev.id, kind, participantId, name, clean(b?.contact, 80) || null, clean(b?.note, 300) || null]
+  );
   return { ok: true };
 }
 
