@@ -6,6 +6,8 @@ import pg from "pg";
 
 const BASE = process.env.BASE || "http://localhost:3000";
 const DB = process.env.DATABASE_URL;
+// Opening a Жомарт Санта needs 3 stars, or a site admin (server started with ADMIN_EMAILS=<ADMIN>).
+const ADMIN = process.env.ADMIN;
 
 function client() {
   const jar = new Map();
@@ -47,12 +49,18 @@ function card() {
 }
 const phone = () => `+7 70${String(Math.random()).slice(2, 10)}`;
 const inHours = (h) => new Date(Date.now() + h * 3600_000).toISOString();
+async function admin() {
+  const a = client();
+  const reg = await a("/api/auth/register", "POST", { email: ADMIN, password: "secret1", password2: "secret1", name: "Әкімші" });
+  if (reg.status !== 200) assert.equal((await a("/api/auth/login", "POST", { email: ADMIN, password: "secret1" })).status, 200);
+  return a;
+}
 
-test("jomart: approve, cap, draw without self-pairs, send/confirm, dispute, penalty", { skip: !DB }, async () => {
+test("jomart: approve, cap, draw without self-pairs, send/confirm, dispute, penalty", { skip: !DB || !ADMIN }, async () => {
   const db = new pg.Client({ connectionString: DB });
   await db.connect();
   try {
-    const org = await user("Ұйымдастырушы");
+    const org = await admin();
     assert.equal((await client()("/api/jomart", "POST", { title: "x" })).status, 401);
     const mkRange = (minAmount, maxAmount) => org("/api/jomart", "POST", { title: "T", minAmount, maxAmount, maxPeople: 5, joinUntil: inHours(1), payUntil: inHours(8) });
     assert.equal((await mkRange(1000, 500)).status, 400, "min > max");
@@ -184,6 +192,69 @@ test("jomart: approve, cap, draw without self-pairs, send/confirm, dispute, pena
     assert.equal((await people[3].u(`/api/jomart/${C2}`)).data.plan.credits, 1);
     // the non-payer lost stars and got a notice
     assert.ok((await bad.u("/api/notifications")).data.notifications.some((n) => n.kind === "jm_banned"));
+  } finally {
+    await db.end();
+  }
+});
+
+test("jomart: only trusted users open, deadline limits, all confirmed closes early with points", { skip: !DB || !ADMIN }, async () => {
+  const db = new pg.Client({ connectionString: DB });
+  await db.connect();
+  try {
+    const body = (j, p) => ({ title: "Толық Санта", about: "Бәріміз аударамыз", minAmount: 1000, maxAmount: 5000, maxPeople: 3, joinUntil: inHours(j), payUntil: inHours(p) });
+    const newbie = await user("Жаңа ұйымдастырушы");
+    const g = await newbie("/api/jomart", "POST", body(1, 8));
+    assert.equal(g.status, 403);
+    assert.equal(g.data.code, "NEED_STARS");
+    const listing = (await newbie("/api/jomart")).data;
+    assert.equal(listing.createStars, 3);
+    assert.equal(listing.trust.stars, 0);
+
+    const org = await admin();
+    assert.equal((await org("/api/jomart", "POST", body(0.2, 8))).status, 400, "registration at least 1 hour");
+    assert.equal((await org("/api/jomart", "POST", body(80, 90))).status, 400, "registration at most 3 days");
+    assert.equal((await org("/api/jomart", "POST", body(24, 24 + 50))).status, 400, "pay window at most 2 days");
+    assert.equal((await org("/api/jomart", "POST", body(24, 25))).status, 400, "pay window at least 3 hours");
+    assert.equal((await org("/api/jomart", "POST", body(72, 72 + 48))).status, 200, "3 days + 2 days is fine");
+    const before = (await org("/api/jomart")).data.trust.points;
+    const cr = await org("/api/jomart", "POST", body(1, 4));
+    assert.equal(cr.status, 200);
+    const C = cr.data.code;
+    const feed = (await client()("/api/jomart")).data.open.find((e) => e.code === C);
+    assert.equal(feed.about, "Бәріміз аударамыз");
+    assert.equal(typeof feed.ownerStars, "number");
+    assert.ok(feed.owner);
+
+    const people = [];
+    for (let i = 0; i < 3; i++) {
+      const u = await user(`F${i}`);
+      assert.equal((await u(`/api/jomart/${C}/join`, "POST", { name: `F${i}`, threads: `@f${i}`, phone: phone(), card: card() })).status, 200);
+      people.push(u);
+    }
+    for (const m of (await org(`/api/jomart/${C}`)).data.owner.pending)
+      assert.equal((await org(`/api/jomart/${C}/members/${m.id}`, "POST", { action: "approve" })).status, 200);
+    await db.query("UPDATE jm_events SET join_until = now() - interval '1 minute' WHERE code = $1", [C]);
+    const views = [];
+    for (const u of people) views.push((await u(`/api/jomart/${C}`)).data);
+    assert.equal(views[0].event.status, "drawn");
+    const byName = Object.fromEntries(views.map((v, i) => [`F${i}`, people[i]]));
+    for (const u of people) assert.equal((await u(`/api/jomart/${C}/sent`, "POST", {})).status, 200);
+    for (const v of views) assert.equal((await byName[v.give.receiver.name](`/api/jomart/${C}/received`, "POST", { ok: true })).status, 200);
+
+    // everyone confirmed: closed right away, before pay_until, and listed in history
+    const done = (await org(`/api/jomart/${C}`)).data;
+    assert.equal(done.event.status, "closed");
+    const list = (await client()("/api/jomart")).data;
+    const h = list.history.find((e) => e.code === C);
+    assert.ok(h, "in history");
+    assert.equal(h.completed, true);
+    assert.equal(h.pairs, 3);
+    assert.equal(h.confirmed, 3);
+    assert.ok(!list.open.some((e) => e.code === C));
+    // points: +10 transfer +5 full Santa for each member, +20 for the organizer
+    for (const u of people) assert.equal((await u("/api/jomart")).data.trust.points, 15);
+    assert.equal((await org("/api/jomart")).data.trust.points, before + 20);
+    assert.ok((await people[0]("/api/notifications")).data.notifications.some((n) => n.kind === "jm_done"));
   } finally {
     await db.end();
   }

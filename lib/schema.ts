@@ -231,4 +231,7 @@ CREATE TABLE IF NOT EXISTS notifications (
 CREATE INDEX IF NOT EXISTS notifications_user_idx ON notifications(user_id, id DESC);
 CREATE INDEX IF NOT EXISTS notifications_mail_idx ON notifications(id) WHERE mail AND mailed_at IS NULL;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS trust_rewarded INTEGER NOT NULL DEFAULT 0;
+-- v8: a Жомарт Санта where everyone transferred
+ALTER TABLE jm_events ADD COLUMN IF NOT EXISTS completed BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE jm_events ADD COLUMN IF NOT EXISTS closed_at TIMESTAMPTZ;
 `;

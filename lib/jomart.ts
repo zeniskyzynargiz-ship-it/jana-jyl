@@ -1,12 +1,12 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from "crypto";
 import type { PoolClient } from "pg";
-import { query, tx } from "./db";
+import { pool, query, tx } from "./db";
 import { AppError } from "./santa";
 import { inviteCode } from "./codes";
 import { drawCycle } from "./draw";
 import { chargeJoin, planOf, refundJoins } from "./billing";
 import { notify } from "./notify";
-import { rewardTrust, starsFrom } from "./trust";
+import { CREATE_STARS, rewardTrust, starsOfMany, trustOf } from "./trust";
 
 /**
  * Жомарт Санта: an open Secret Santa where members send each other money to a bank card.
@@ -19,7 +19,7 @@ export const MIN_AMOUNT = 1000;
 export const MAX_AMOUNT = 1_000_000;
 export const MAX_RATIO = 10;
 export const MAX_JOIN_DAYS = 3;
-export const MAX_PAY_DAYS = 3;
+export const MAX_PAY_DAYS = 2;
 const MIN_MEMBERS = 3;
 type C = Pick<PoolClient, "query">;
 
@@ -149,8 +149,22 @@ async function closeEvent(c: C, ev: Ev) {
   for (const m of unpaid) await banMember(c, m, ev.id, "not_sent");
   await c.query("UPDATE jm_pairs SET resolved = 'unpaid' WHERE event_id = $1 AND sent_at IS NULL AND resolved IS NULL", [ev.id]);
   await c.query("UPDATE jm_members SET card_enc = NULL WHERE event_id = $1", [ev.id]);
-  await c.query("UPDATE jm_events SET status = 'closed' WHERE id = $1", [ev.id]);
+  await c.query("UPDATE jm_events SET status = 'closed', closed_at = now() WHERE id = $1", [ev.id]);
   ev.status = "closed";
+  await notifyMembers(c, ev, "jm_done", "status = 'approved'");
+  await checkComplete(c, ev);
+}
+
+/** Everyone confirmed: close at once (no need to wait for the deadline), mark it complete, give points. */
+async function checkComplete(c: C, ev: Ev) {
+  if (ev.status !== "drawn" && ev.status !== "closed") return;
+  const r = (await c.query("SELECT count(*)::int AS n, count(confirmed_at)::int AS ok FROM jm_pairs WHERE event_id = $1", [ev.id])).rows[0];
+  if (!r.n || r.ok < r.n) return;
+  if (ev.status === "drawn") return closeEvent(c, ev);
+  const done = await c.query("UPDATE jm_events SET completed = true WHERE id = $1 AND NOT completed RETURNING id", [ev.id]);
+  if (!done.rowCount) return;
+  const ids = (await c.query("SELECT user_id FROM jm_members WHERE event_id = $1 AND status = 'approved'", [ev.id])).rows.map((x: any) => String(x.user_id));
+  for (const id of new Set([...ids, ev.owner_id])) await rewardTrust(c, id);
 }
 
 /** Moves the event along by the clock: draw at join_until, penalties at pay_until. No cron needed. */
@@ -183,7 +197,12 @@ function parseAmount(v: unknown) {
   return Math.round(Number(String(v ?? "").replace(/[^\d]/g, "")));
 }
 
-export async function createJomart(userId: string, b: any) {
+export async function createJomart(userId: string, b: any, isAdmin = false) {
+  if (!isAdmin) {
+    const t = await trustOf(pool(), userId);
+    if (t.stars < CREATE_STARS)
+      throw new AppError(403, `Жомарт Санта ашу үшін кемінде ${CREATE_STARS} жұлдыз керек. Басқа Санталарға қатысып, жұлдыз жинаңыз.`, "NEED_STARS");
+  }
   const title = clean(b?.title, 80);
   if (!title) throw new AppError(400, "Атауын жазыңыз");
   const min = parseAmount(b?.minAmount);
@@ -197,10 +216,10 @@ export async function createJomart(userId: string, b: any) {
   const joinUntil = new Date(String(b?.joinUntil ?? ""));
   const payUntil = new Date(String(b?.payUntil ?? ""));
   const now = Date.now();
-  if (isNaN(+joinUntil) || +joinUntil < now + 30 * 60_000 || +joinUntil > now + MAX_JOIN_DAYS * 86400_000 + 3600_000)
-    throw new AppError(400, "Тіркелу ұзақтығы 30 минуттан 3 күнге дейін болуы керек");
-  if (isNaN(+payUntil) || +payUntil < +joinUntil + 6 * 3600_000 || +payUntil > +joinUntil + MAX_PAY_DAYS * 86400_000 + 3600_000)
-    throw new AppError(400, "Аудару уақыты жеребеден кейін 6 сағаттан 3 күнге дейін болуы керек");
+  if (isNaN(+joinUntil) || +joinUntil < now + 50 * 60_000 || +joinUntil > now + MAX_JOIN_DAYS * 86400_000 + 3600_000)
+    throw new AppError(400, "Тіркелу ұзақтығы 1 сағаттан 3 күнге дейін болуы керек");
+  if (isNaN(+payUntil) || +payUntil < +joinUntil + 3 * 3600_000 || +payUntil > +joinUntil + MAX_PAY_DAYS * 86400_000 + 3600_000)
+    throw new AppError(400, "Аудару уақыты жеребеден кейін 3 сағаттан 2 күнге дейін болуы керек");
   const about = clean(b?.about, 600) || null;
   const listed = b?.listed !== false;
   for (let i = 0; i < 5; i++) {
@@ -221,10 +240,20 @@ export async function createJomart(userId: string, b: any) {
 
 export async function listJomart(userId: string | null) {
   const open = await query(
-    `SELECT e.code, e.title, e.min_amount AS "minAmount", e.max_amount AS "maxAmount", e.max_people AS "maxPeople",
-            e.join_until AS "joinUntil", (SELECT count(*)::int FROM jm_members m WHERE m.event_id = e.id AND m.status = 'approved') AS approved
-       FROM jm_events e WHERE e.listed AND e.status = 'open' AND e.join_until > now()
-      ORDER BY e.join_until LIMIT 50`
+    `SELECT e.code, e.title, e.about, e.min_amount AS "minAmount", e.max_amount AS "maxAmount", e.max_people AS "maxPeople",
+            e.join_until AS "joinUntil", e.pay_until AS "payUntil", e.created_at AS "createdAt", e.owner_id::text AS "ownerId",
+            coalesce(u.name, 'Санта') AS owner,
+            (SELECT count(*)::int FROM jm_members m WHERE m.event_id = e.id AND m.status = 'approved') AS approved
+       FROM jm_events e JOIN users u ON u.id = e.owner_id WHERE e.listed AND e.status = 'open' AND e.join_until > now()
+      ORDER BY e.created_at DESC LIMIT 50`
+  );
+  const ownerStars = await starsOfMany(pool(), open.map((e: any) => e.ownerId));
+  for (const e of open as any[]) { e.ownerStars = ownerStars[e.ownerId] ?? 0; delete e.ownerId; }
+  const history = await query(
+    `SELECT e.code, e.title, e.completed, e.closed_at AS "closedAt", e.min_amount AS "minAmount", e.max_amount AS "maxAmount",
+            (SELECT count(*)::int FROM jm_pairs p WHERE p.event_id = e.id) AS pairs,
+            (SELECT count(confirmed_at)::int FROM jm_pairs p WHERE p.event_id = e.id) AS confirmed
+       FROM jm_events e WHERE e.listed AND e.status = 'closed' ORDER BY e.closed_at DESC NULLS LAST LIMIT 20`
   );
   const mine = userId
     ? await query(
@@ -235,7 +264,8 @@ export async function listJomart(userId: string | null) {
         [userId]
       )
     : [];
-  return { open, mine };
+  const trust = userId ? await trustOf(pool(), userId) : null;
+  return { open, mine, history, trust, createStars: CREATE_STARS };
 }
 
 // ---------- view ----------
@@ -319,7 +349,8 @@ export async function viewJomart(code: string, userId: string | null, device: st
           [ev.id]
         )
       ).rows;
-      const row = (m: any) => ({ id: String(m.id), name: m.name, threads: m.threads, phone: maskPhone(m.phone), last4: m.card_last4, done: m.done, stars: starsFrom(m.done, m.bans), bans: m.bans });
+      const stars = await starsOfMany(c, ms.map((m: any) => String(m.user_id)));
+      const row = (m: any) => ({ id: String(m.id), name: m.name, threads: m.threads, phone: maskPhone(m.phone), last4: m.card_last4, done: m.done, stars: stars[String(m.user_id)] ?? 0, bans: m.bans });
       const disputes = (
         await c.query(
           `SELECT p.*, g.name AS giver_name, g.threads AS giver_threads, r.name AS receiver_name, r.threads AS receiver_threads
@@ -472,6 +503,7 @@ export async function markReceived(code: string, userId: string, b: any) {
       await c.query("UPDATE jm_pairs SET confirmed_at = now(), disputed_at = NULL, resolved = COALESCE(resolved, 'paid') WHERE id = $1", [p.id]);
       await notify(c, [who.giver], "jm_confirmed", ev.code, ev.title);
       await rewardTrust(c, who.giver);
+      await checkComplete(c, ev);
     } else if (b?.ok === false && !p.confirmed_at) {
       await c.query("UPDATE jm_pairs SET disputed_at = now() WHERE id = $1", [p.id]);
       await notify(c, [who.giver], "jm_disputed", ev.code, ev.title);
@@ -607,6 +639,7 @@ export async function resolvePair(code: string, userId: string, pairId: string, 
       const who = await pairUsers(c, p);
       await notify(c, [who.giver], "jm_confirmed", ev.code, ev.title);
       await rewardTrust(c, who.giver);
+      await checkComplete(c, ev);
     } else if (decision === "unpaid") {
       const g = (await c.query("SELECT * FROM jm_members WHERE id = $1", [p.giver_id])).rows[0] as Mem;
       await banMember(c, g, ev.id, "organizer_unpaid");
