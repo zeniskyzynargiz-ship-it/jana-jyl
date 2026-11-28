@@ -14,8 +14,8 @@ const ITEMS: Item[] = [
   { href: "/create", icon: "gift", kk: "Құпия Санта ашу", ru: "Создать Тайного Санту" },
   { href: "/join", icon: "users", kk: "Кодпен кіру", ru: "Вход по коду" },
   { href: "/dashboard", icon: "trophy", kk: "Менің кештерім", ru: "Мои праздники", auth: true },
-  { icon: "bell", kk: "Аяз ата шақыру", ru: "Пригласить Деда Мороза", soon: true },
-  { icon: "users", kk: "Аяз ата / Ақшақар болу", ru: "Стать Дедом Морозом / Снегурочкой", soon: true },
+  { href: "/ayaz", icon: "bell", kk: "Аяз ата шақыру", ru: "Пригласить Деда Мороза" },
+  { href: "/ayaz/me", icon: "users", kk: "Аяз ата / Ақшақар болу", ru: "Стать Дедом Морозом / Снегурочкой" },
   { icon: "sparkles", kk: "Сыйлық ұсыныстары", ru: "Идеи подарков", soon: true },
   { icon: "game", kk: "Жаңа жылдық ойындар", ru: "Новогодние игры", soon: true },
 ];

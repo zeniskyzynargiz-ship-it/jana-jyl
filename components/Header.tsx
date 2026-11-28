@@ -18,6 +18,7 @@ export default function Header({ active }: { active?: string }) {
         <Link href="/" className={active === "home" ? "active" : ""}>{tr("Басты бет", "Главная")}</Link>
         <Link href="/#features">{tr("Мүмкіндіктер", "Возможности")}</Link>
         <Link href="/#how">{tr("Қалай жұмыс істейді?", "Как это работает?")}</Link>
+        <Link href="/ayaz">{tr("Аяз ата", "Дед Мороз")}</Link>
         <Link href="/join" className={active === "join" ? "active" : ""}>{tr("Кодпен кіру", "Вход по коду")}</Link>
       </nav>
       <div className="hright">

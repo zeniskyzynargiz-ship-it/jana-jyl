@@ -170,3 +170,67 @@ test("shared link: pick name, taken names locked, not-me, requests, address, dra
   assert.equal((await a(`/api/admin/${T}/draw`, "POST", { confirm: " тест кеш " })).status, 200);
   assert.equal((await a(`/api/admin/${T}/participants/${id("Бекзат")}`, "DELETE", {})).status, 409);
 });
+
+test("ayaz ata: performer profile, booking, slot lock, accept, cancel", async () => {
+  assert.equal((await client()("/api/ayaz/me")).status, 401);
+  const { a } = await newAdmin();
+  assert.equal((await a("/api/ayaz/me")).data.performer, null);
+  // validation: needs at least one package and a phone
+  assert.equal((await a("/api/ayaz/me", "PUT", { name: "Ерлан", city: "Тараз", phone: "8 701 000 00 00", packages: [], dates: ["2026-12-31"] })).status, 400);
+  assert.equal((await a("/api/ayaz/me", "PUT", { name: "Ерлан", city: "Тараз", phone: "123", packages: [{ tier: "basic", price: "15 000", items: "15 мин" }], dates: ["2026-12-31"] })).status, 400);
+  const tinyPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+  const save = await a("/api/ayaz/me", "PUT", {
+    name: "Ерлан", role: "ayaz", city: "Тараз", phone: "8 701 000 00 00", photo: tinyPng,
+    packages: [{ tier: "basic", price: "15 000", items: "15 мин" }, { tier: "premium", price: 40000, items: "45 мин, шоу" }, { tier: "pro", price: 0, items: "x" }],
+    dates: ["2026-12-31", "2026-12-30", "bad"], timeFrom: "18:00", timeTo: "00:00",
+  });
+  assert.equal(save.status, 200);
+  const me = (await a("/api/ayaz/me")).data.performer;
+  assert.deepEqual(me.packages.map((p) => p.tier), ["basic", "premium"]);
+  assert.equal(me.packages[0].price, 15000);
+  assert.deepEqual(me.dates, ["2026-12-30", "2026-12-31"]);
+  assert.equal(me.hasPhoto, true);
+
+  const list = (await client()("/api/ayaz?city=Тараз")).data;
+  assert.ok(list.performers.some((p) => p.id === me.id));
+  const photo = await fetch(`${BASE}/api/ayaz/${me.id}/photo`);
+  assert.equal(photo.headers.get("content-type"), "image/png");
+
+  const detail = (await client()(`/api/ayaz/${me.id}`)).data;
+  assert.equal(detail.slots[0], "18:00");
+  assert.equal(detail.slots.at(-1), "23:30");
+  assert.equal(detail.slots.length, 12);
+
+  const order = { tier: "premium", day: "2026-12-31", slot: "20:00", name: "Айгүл", phone: "+7 777 111 22 33", address: "Абай 1, 5 пәтер" };
+  assert.equal((await client()(`/api/ayaz/${me.id}/book`, "POST", { ...order, slot: "17:00" })).status, 400);
+  assert.equal((await client()(`/api/ayaz/${me.id}/book`, "POST", { ...order, tier: "pro" })).status, 400);
+  const b1 = await client()(`/api/ayaz/${me.id}/book`, "POST", order);
+  assert.equal(b1.status, 200);
+  const dup = await client()(`/api/ayaz/${me.id}/book`, "POST", { ...order, phone: "+7 777 999 22 33" });
+  assert.equal(dup.status, 409);
+  assert.equal(dup.data.code, "SLOT_TAKEN");
+  assert.ok((await client()(`/api/ayaz/${me.id}`)).data.taken.includes("2026-12-31 20:00"));
+
+  const view = (await client()(`/api/ayaz/booking/${b1.data.token}`)).data;
+  assert.equal(view.status, "new");
+  assert.equal(view.price, 40000);
+  assert.equal(view.items, "45 мин, шоу");
+
+  // performer sees and accepts it; another account cannot touch it
+  const bk = (await a("/api/ayaz/me")).data.bookings;
+  assert.equal(bk.length, 1);
+  assert.equal(bk[0].address, order.address);
+  const { a: other } = await newAdmin();
+  assert.equal((await other(`/api/ayaz/me/bookings/${bk[0].id}`, "POST", { status: "accepted" })).status, 404);
+  assert.equal((await a(`/api/ayaz/me/bookings/${bk[0].id}`, "POST", { status: "accepted" })).status, 200);
+  assert.equal((await client()(`/api/ayaz/booking/${b1.data.token}`)).data.status, "accepted");
+
+  // customer cancels, slot frees up
+  assert.equal((await client()(`/api/ayaz/booking/${b1.data.token}`, "DELETE")).status, 200);
+  assert.ok(!(await client()(`/api/ayaz/${me.id}`)).data.taken.includes("2026-12-31 20:00"));
+  assert.equal((await client()(`/api/ayaz/${me.id}/book`, "POST", order)).status, 200);
+
+  // hidden profile disappears from the list
+  assert.equal((await a("/api/ayaz/me", "PUT", { ...me, active: false, photo: undefined })).status, 200);
+  assert.equal((await client()(`/api/ayaz/${me.id}`)).status, 404);
+});

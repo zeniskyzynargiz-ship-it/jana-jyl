@@ -88,4 +88,42 @@ CREATE TABLE IF NOT EXISTS auth_codes (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (email, purpose)
 );
+
+-- ---- v4: Ayaz Ata / Aqshaqar marketplace (platform only connects people) ----
+CREATE TABLE IF NOT EXISTS performers (
+  id          BIGSERIAL PRIMARY KEY,
+  user_id     BIGINT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+  name        TEXT NOT NULL,
+  role        TEXT NOT NULL DEFAULT 'duo',     -- ayaz | aqshaqar | duo
+  city        TEXT NOT NULL,
+  phone       TEXT NOT NULL,
+  about       TEXT,
+  photo       TEXT,                           -- small JPEG data URL
+  packages    JSONB NOT NULL DEFAULT '[]'::jsonb, -- [{tier, price, items}]
+  dates       JSONB NOT NULL DEFAULT '[]'::jsonb, -- ["2026-12-31", ...]
+  time_from   TEXT NOT NULL DEFAULT '10:00',
+  time_to     TEXT NOT NULL DEFAULT '23:00',
+  active      BOOLEAN NOT NULL DEFAULT true,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS performers_city_idx ON performers(city) WHERE active;
+
+CREATE TABLE IF NOT EXISTS bookings (
+  id            BIGSERIAL PRIMARY KEY,
+  token         TEXT NOT NULL UNIQUE,
+  performer_id  BIGINT NOT NULL REFERENCES performers(id) ON DELETE CASCADE,
+  tier          TEXT NOT NULL,
+  price         INTEGER NOT NULL,
+  day           TEXT NOT NULL,                 -- YYYY-MM-DD
+  slot          TEXT NOT NULL,                 -- HH:MM, 30-minute slots
+  customer_name TEXT NOT NULL,
+  customer_phone TEXT NOT NULL,
+  address       TEXT NOT NULL,
+  note          TEXT,
+  status        TEXT NOT NULL DEFAULT 'new',   -- new | accepted | declined | cancelled
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS bookings_slot_uniq ON bookings(performer_id, day, slot) WHERE status IN ('new', 'accepted');
+CREATE INDEX IF NOT EXISTS bookings_performer_idx ON bookings(performer_id, day);
 `;
