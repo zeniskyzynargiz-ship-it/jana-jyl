@@ -1,6 +1,5 @@
 import { Pool, PoolClient } from "pg";
-import { readFileSync } from "fs";
-import path from "path";
+import { SCHEMA_SQL } from "./schema";
 
 declare global {
   // eslint-disable-next-line no-var
@@ -10,7 +9,7 @@ declare global {
 }
 
 function makePool() {
-  const url = process.env.DATABASE_URL;
+  const url = process.env.DATABASE_URL || process.env.POSTGRES_URL;
   if (!url) throw new Error("DATABASE_URL орнатылмаған");
   const needsSsl = !/localhost|127\.0\.0\.1|\.railway\.internal/.test(url) && !/sslmode=disable/.test(url);
   return new Pool({
@@ -27,7 +26,7 @@ export function pool(): Pool {
 
 async function ensureSchema() {
   if (!global.__jjpSchema) {
-    const sql = readFileSync(path.join(process.cwd(), "lib", "schema.sql"), "utf8");
+    const sql = SCHEMA_SQL;
     global.__jjpSchema = pool()
       .query(sql)
       .then(() => undefined)

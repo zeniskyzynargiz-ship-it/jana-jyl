@@ -1,3 +1,5 @@
+// Applied automatically on first DB use (CREATE ... IF NOT EXISTS).
+export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS events (
   id           BIGSERIAL PRIMARY KEY,
   admin_token  TEXT NOT NULL UNIQUE,
@@ -34,3 +36,4 @@ CREATE TABLE IF NOT EXISTS assignments (
   receiver_id BIGINT NOT NULL REFERENCES participants(id) ON DELETE CASCADE,
   PRIMARY KEY (event_id, giver_id)
 );
+`;

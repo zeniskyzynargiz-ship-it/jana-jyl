@@ -11,8 +11,8 @@
 6. Қатысушы телефонын ауыстырса, админ «құрылғыны босатады».
 
 ## Техника
-- Next.js (App Router) + PostgreSQL (`pg`). Кесте құрылымы `lib/schema.sql`, сервер іске қосылғанда автоматты жасалады.
-- Айнымалы: `DATABASE_URL` (`.env.example` қараңыз).
+- Next.js (App Router) + PostgreSQL (`pg`). Кесте құрылымы `lib/schema.ts`, сервер іске қосылғанда автоматты жасалады.
+- Айнымалы: `DATABASE_URL` (немесе Vercel/Neon беретін `POSTGRES_URL`) (`.env.example` қараңыз).
 
 ```bash
 npm install
