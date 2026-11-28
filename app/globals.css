@@ -349,3 +349,14 @@ form.card h2 { margin-top: 26px; }
 .how-steps { display: grid; gap: 12px; counter-reset: s; padding: 0; margin: 0; }
 .how-steps li { list-style: none; padding: 12px 14px 12px 52px; position: relative; border-radius: 14px; border: 1px solid var(--line); background: rgba(5, 12, 30, .4); }
 .how-steps li::before { counter-increment: s; content: counter(s); position: absolute; left: 14px; top: 12px; width: 26px; height: 26px; border-radius: 50%; background: var(--red, #c8202f); color: #fff; font-weight: 700; display: grid; place-items: center; font-size: 14px; }
+.jm-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+.jm-facts > div { padding: 10px 12px; border-radius: 12px; background: rgba(5, 12, 30, .45); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; }
+.jm-facts span { font-size: 12px; color: var(--ink-soft); }
+.jm-card { margin: 14px 0; padding: 18px; border-radius: 16px; background: linear-gradient(135deg, #c8202f, #7a1020); box-shadow: 0 10px 30px rgba(200, 32, 47, .3); display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+.jm-card-no { font-size: clamp(17px, 5.4vw, 22px); white-space: nowrap; font-weight: 700; letter-spacing: 1.5px; font-variant-numeric: tabular-nums; color: #fff; }
+.jm-card .btn { background: rgba(255, 255, 255, .15); border-color: rgba(255, 255, 255, .4); color: #fff; }
+.chat { margin-top: 6px; max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 14px; background: rgba(5, 12, 30, .45); border: 1px solid var(--line); }
+.bubble { align-self: flex-start; max-width: 80%; padding: 8px 12px; border-radius: 14px 14px 14px 4px; background: rgba(255, 255, 255, .08); font-size: 14px; white-space: pre-wrap; word-break: break-word; }
+.bubble.mine { align-self: flex-end; border-radius: 14px 14px 4px 14px; background: rgba(244, 207, 138, .18); }
+details.card summary::-webkit-details-marker { color: var(--gold); }
+.jm-facts b { font-size: 15px; }

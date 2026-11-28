@@ -1,0 +1,167 @@
+// Жомарт Санта flow against a running server (no MAIL_DEV): BASE=http://localhost:3000 DATABASE_URL=... npm test
+// DATABASE_URL lets the test move deadlines into the past to check the automatic draw and penalties.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import pg from "pg";
+
+const BASE = process.env.BASE || "http://localhost:3000";
+const DB = process.env.DATABASE_URL;
+
+function client() {
+  const jar = new Map();
+  return async (path, method = "GET", body) => {
+    const r = await fetch(BASE + path, {
+      method,
+      headers: {
+        ...(body ? { "Content-Type": "application/json" } : {}),
+        ...(jar.size ? { Cookie: [...jar].map(([k, v]) => `${k}=${v}`).join("; ") } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    for (const c of r.headers.getSetCookie()) {
+      const [kv] = c.split(";");
+      const i = kv.indexOf("=");
+      jar.set(kv.slice(0, i), kv.slice(i + 1));
+    }
+    let data = {};
+    try { data = await r.json(); } catch {}
+    return { status: r.status, data };
+  };
+}
+const uniq = () => Math.random().toString(36).slice(2, 8);
+async function user(name) {
+  const a = client();
+  const r = await a("/api/auth/register", "POST", { email: `jm_${uniq()}@test.kz`, password: "secret1", password2: "secret1", name });
+  assert.equal(r.status, 200);
+  return a;
+}
+// Valid test card numbers (Luhn) that differ per run.
+function card() {
+  const d = ["4"]; while (d.length < 15) d.push(String(Math.floor(Math.random() * 10)));
+  for (let x = 0; x < 10; x++) {
+    const s = d.join("") + x;
+    let sum = 0;
+    for (let i = 0; i < 16; i++) { let n = +s[15 - i]; if (i % 2) { n *= 2; if (n > 9) n -= 9; } sum += n; }
+    if (sum % 10 === 0) return s;
+  }
+}
+const phone = () => `+7 70${String(Math.random()).slice(2, 10)}`;
+const inHours = (h) => new Date(Date.now() + h * 3600_000).toISOString();
+
+test("jomart: approve, cap, draw without self-pairs, send/confirm, dispute, penalty", { skip: !DB }, async () => {
+  const db = new pg.Client({ connectionString: DB });
+  await db.connect();
+  try {
+    const org = await user("Ұйымдастырушы");
+    assert.equal((await client()("/api/jomart", "POST", { title: "x" })).status, 401);
+    assert.equal((await org("/api/jomart", "POST", { title: "T", minAmount: 1000, maxAmount: 500, maxPeople: 5, joinUntil: inHours(1), payUntil: inHours(3) })).status, 400);
+    const cr = await org("/api/jomart", "POST", { title: "Threads Санта", minAmount: 1000, maxAmount: 10000, maxPeople: 4, joinUntil: inHours(1), payUntil: inHours(3) });
+    assert.equal(cr.status, 200);
+    const C = cr.data.code;
+    assert.ok((await client()("/api/jomart")).data.open.some((e) => e.code === C));
+
+    // validation
+    const u0 = await user("Тест");
+    assert.equal((await u0(`/api/jomart/${C}/join`, "POST", { name: "Т", phone: phone(), card: "4111111111111112" })).status, 400, "bad Luhn");
+    assert.equal((await u0(`/api/jomart/${C}/join`, "POST", { name: "Т", phone: "123", card: card() })).status, 400);
+
+    // 5 people ask, cap is 4
+    const people = [];
+    const usedCard = card(), usedPhone = phone();
+    for (let i = 0; i < 5; i++) {
+      const u = await user(`U${i}`);
+      const info = { name: `U${i}`, threads: `@u${i}_kz`, phone: i === 0 ? usedPhone : phone(), card: i === 0 ? usedCard : card() };
+      const r = await u(`/api/jomart/${C}/join`, "POST", info);
+      assert.equal(r.status, 200);
+      assert.equal(r.data.status, "pending");
+      people.push({ u, info });
+    }
+    // same card or phone cannot join twice
+    assert.equal((await u0(`/api/jomart/${C}/join`, "POST", { name: "Т", phone: phone(), card: usedCard })).status, 409);
+    assert.equal((await u0(`/api/jomart/${C}/join`, "POST", { name: "Т", phone: usedPhone, card: card() })).status, 409);
+
+    const ov = (await org(`/api/jomart/${C}`)).data;
+    assert.equal(ov.owner.pending.length, 5);
+    assert.ok(!JSON.stringify(ov).includes(usedCard), "organizer never sees card numbers");
+    assert.equal(ov.owner.pending[0].threads, "u0_kz");
+    // a stranger cannot moderate
+    assert.equal((await u0(`/api/jomart/${C}/members/${ov.owner.pending[0].id}`, "POST", { action: "approve" })).status, 403);
+    for (const m of ov.owner.pending.slice(0, 4))
+      assert.equal((await org(`/api/jomart/${C}/members/${m.id}`, "POST", { action: "approve" })).status, 200);
+    assert.equal((await org(`/api/jomart/${C}/members/${ov.owner.pending[4].id}`, "POST", { action: "approve" })).status, 400, "cap reached");
+
+    // pending person sees nothing secret
+    assert.equal((await people[4].u(`/api/jomart/${C}`)).data.me.status, "pending");
+
+    // deadline passes: automatic draw on next view
+    await db.query("UPDATE jm_events SET join_until = now() - interval '1 minute' WHERE code = $1", [C]);
+    const views = [];
+    for (const p of people.slice(0, 4)) views.push((await p.u(`/api/jomart/${C}`)).data);
+    assert.equal(views[0].event.status, "drawn");
+    assert.equal((await people[4].u(`/api/jomart/${C}`)).data.me.status, "rejected");
+    const names = people.slice(0, 4).map((p) => p.info.name);
+    const receivers = new Set();
+    views.forEach((v, i) => {
+      assert.ok(v.give.receiver.name !== names[i], "nobody gets themselves");
+      receivers.add(v.give.receiver.name);
+      const rc = people.find((p) => p.info.name === v.give.receiver.name).info.card;
+      assert.equal(v.give.receiver.card.replace(/ /g, ""), rc, "giver sees the receiver's full card");
+      assert.ok(v.get, "everyone also receives");
+    });
+    assert.equal(receivers.size, 4);
+
+    // giver 0 sends 15 000 (generous), receiver confirms
+    const g0 = views[0];
+    const r0 = people.find((p) => p.info.name === g0.give.receiver.name);
+    assert.equal((await r0.u(`/api/jomart/${C}/received`, "POST", { ok: true })).status, 400, "cannot confirm before sent");
+    assert.equal((await people[0].u(`/api/jomart/${C}/sent`, "POST", { amount: 500 })).status, 400, "below minimum");
+    assert.equal((await people[0].u(`/api/jomart/${C}/sent`, "POST", { amount: "15 000" })).status, 200);
+    // anonymous chat both ways
+    assert.equal((await people[0].u(`/api/jomart/${C}/message`, "POST", { side: "give", text: "Аудардым, растаңызшы" })).status, 200);
+    assert.equal((await r0.u(`/api/jomart/${C}/message`, "POST", { side: "get", text: "Рахмет!" })).status, 200);
+    const rv = (await r0.u(`/api/jomart/${C}`)).data;
+    assert.equal(rv.get.amount, 15000);
+    assert.deepEqual(rv.get.messages.map((m) => [m.mine, m.text]), [[false, "Аудардым, растаңызшы"], [true, "Рахмет!"]]);
+    assert.ok(!JSON.stringify(rv.get).includes(people[0].info.name), "receiver does not learn who the Santa is");
+    assert.equal((await r0.u(`/api/jomart/${C}/received`, "POST", { ok: true })).status, 200);
+    const after = (await people[0].u(`/api/jomart/${C}`)).data;
+    assert.ok(after.give.confirmedAt);
+    assert.equal(after.give.receiver.card, null, "card hidden once confirmed");
+
+    // giver 1 claims sent, receiver disputes, organizer sees the dispute and rules "paid"
+    const r1 = people.find((p) => p.info.name === views[1].give.receiver.name);
+    await people[1].u(`/api/jomart/${C}/sent`, "POST", { amount: 2000 });
+    assert.equal((await r1.u(`/api/jomart/${C}/received`, "POST", { ok: false })).status, 200);
+    const d = (await org(`/api/jomart/${C}`)).data.owner.disputes;
+    assert.equal(d.length, 1);
+    assert.equal((await org(`/api/jomart/${C}/resolve/${d[0].pairId}`, "POST", { decision: "paid" })).status, 200);
+
+    // giver 2 sends nothing; giver 3 sends but receiver never confirms
+    await people[3].u(`/api/jomart/${C}/sent`, "POST", { amount: 1000 });
+    await db.query("UPDATE jm_events SET pay_until = now() - interval '1 minute' WHERE code = $1", [C]);
+    const closed = (await org(`/api/jomart/${C}`)).data;
+    assert.equal(closed.event.status, "closed");
+    assert.deepEqual(closed.unpaid, [`U2 (@u2_kz)`]);
+    assert.equal(closed.stats.confirmed, 2);
+    assert.equal(closed.stats.generous, 1);
+    assert.equal(closed.owner.disputes.length, 1, "unconfirmed transfer waits for the organizer");
+    const left = (await db.query("SELECT count(*)::int AS n FROM jm_members m JOIN jm_events e ON e.id = m.event_id WHERE e.code = $1 AND m.card_enc IS NOT NULL", [C])).rows[0].n;
+    assert.equal(left, 0, "card numbers wiped after the event");
+
+    // the non-payer is blocked: same account, and a new account with the same card or phone
+    const cr2 = await org("/api/jomart", "POST", { title: "Екінші", minAmount: 1000, maxAmount: 5000, maxPeople: 10, joinUntil: inHours(1), payUntil: inHours(3) });
+    const C2 = cr2.data.code;
+    const bad = people[2];
+    const b1 = await bad.u(`/api/jomart/${C2}/join`, "POST", { ...bad.info, card: card(), phone: phone() });
+    assert.equal(b1.status, 403);
+    assert.equal(b1.data.code, "BANNED");
+    const fresh = await user("Жаңа");
+    assert.equal((await fresh(`/api/jomart/${C2}/join`, "POST", { name: "Жаңа", phone: phone(), card: bad.info.card })).status, 403, "same card");
+    const fresh2 = await user("Жаңа2");
+    assert.equal((await fresh2(`/api/jomart/${C2}/join`, "POST", { name: "Жаңа2", phone: bad.info.phone, card: card() })).status, 403, "same phone");
+    // honest members can join again
+    assert.equal((await people[0].u(`/api/jomart/${C2}/join`, "POST", { ...people[0].info, card: card(), phone: phone() })).status, 200);
+  } finally {
+    await db.end();
+  }
+});

@@ -126,4 +126,75 @@ CREATE TABLE IF NOT EXISTS bookings (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS bookings_slot_uniq ON bookings(performer_id, day, slot) WHERE status IN ('new', 'accepted');
 CREATE INDEX IF NOT EXISTS bookings_performer_idx ON bookings(performer_id, day);
+-- v5: Жомарт Санта (open money Secret Santa, Kaspi card transfers between members)
+CREATE TABLE IF NOT EXISTS jm_events (
+  id          BIGSERIAL PRIMARY KEY,
+  code        TEXT NOT NULL UNIQUE,
+  owner_id    BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title       TEXT NOT NULL,
+  about       TEXT,
+  min_amount  INTEGER NOT NULL,
+  max_amount  INTEGER NOT NULL,
+  max_people  INTEGER NOT NULL,
+  join_until  TIMESTAMPTZ NOT NULL,
+  pay_until   TIMESTAMPTZ NOT NULL,
+  listed      BOOLEAN NOT NULL DEFAULT true,
+  status      TEXT NOT NULL DEFAULT 'open',   -- open | drawn | closed | cancelled
+  drawn_at    TIMESTAMPTZ,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS jm_members (
+  id          BIGSERIAL PRIMARY KEY,
+  event_id    BIGINT NOT NULL REFERENCES jm_events(id) ON DELETE CASCADE,
+  user_id     BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name        TEXT NOT NULL,
+  threads     TEXT,
+  phone       TEXT NOT NULL,                  -- digits only
+  card_enc    TEXT,                           -- AES-GCM, wiped after the event
+  card_hash   TEXT NOT NULL,                  -- HMAC, used for bans and duplicates
+  card_last4  TEXT NOT NULL,
+  device      TEXT,
+  status      TEXT NOT NULL DEFAULT 'pending', -- pending | approved | rejected | left
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (event_id, user_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS jm_members_phone_uniq ON jm_members(event_id, phone) WHERE status IN ('pending', 'approved');
+CREATE UNIQUE INDEX IF NOT EXISTS jm_members_card_uniq ON jm_members(event_id, card_hash) WHERE status IN ('pending', 'approved');
+CREATE TABLE IF NOT EXISTS jm_pairs (
+  id           BIGSERIAL PRIMARY KEY,
+  event_id     BIGINT NOT NULL REFERENCES jm_events(id) ON DELETE CASCADE,
+  giver_id     BIGINT NOT NULL REFERENCES jm_members(id) ON DELETE CASCADE,
+  receiver_id  BIGINT NOT NULL REFERENCES jm_members(id) ON DELETE CASCADE,
+  amount       INTEGER,
+  receipt      TEXT,                          -- optional screenshot, small JPEG data URL
+  sent_at      TIMESTAMPTZ,
+  confirmed_at TIMESTAMPTZ,
+  disputed_at  TIMESTAMPTZ,
+  resolved     TEXT,                          -- paid | unpaid (organizer decision)
+  UNIQUE (event_id, giver_id),
+  UNIQUE (event_id, receiver_id)
+);
+CREATE TABLE IF NOT EXISTS jm_messages (
+  id          BIGSERIAL PRIMARY KEY,
+  pair_id     BIGINT NOT NULL REFERENCES jm_pairs(id) ON DELETE CASCADE,
+  from_giver  BOOLEAN NOT NULL,
+  text        TEXT NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS jm_messages_pair_idx ON jm_messages(pair_id, id);
+CREATE TABLE IF NOT EXISTS jm_bans (
+  id          BIGSERIAL PRIMARY KEY,
+  user_id     BIGINT,
+  phone       TEXT,
+  card_hash   TEXT,
+  device      TEXT,
+  event_id    BIGINT,
+  reason      TEXT NOT NULL,
+  until       TIMESTAMPTZ NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS jm_bans_user_idx ON jm_bans(user_id);
+CREATE INDEX IF NOT EXISTS jm_bans_phone_idx ON jm_bans(phone);
+CREATE INDEX IF NOT EXISTS jm_bans_card_idx ON jm_bans(card_hash);
+CREATE INDEX IF NOT EXISTS jm_bans_device_idx ON jm_bans(device);
 `;

@@ -8,6 +8,7 @@ import { api, tenge } from "@/lib/client";
 import { useLang, useTr } from "@/lib/lang";
 import { FEATURES, MINUTES, ROLE_LABEL, STATUS_LABEL, TEMPLATE, TIER_LABEL, fmtDay, seasonDays } from "@/lib/ayaz-ui";
 import PackageCard from "@/components/PackageCard";
+import { resizeImage } from "@/lib/image";
 
 const CITIES = [
   "Алматы", "Астана", "Шымкент", "Ақтөбе", "Қарағанды", "Тараз", "Өскемен", "Павлодар", "Атырау", "Семей",
@@ -24,26 +25,6 @@ type Booking = {
   id: string; tier: string; price: number; day: string; slot: string; customerName: string; customerPhone: string;
   address: string; note: string | null; status: string;
 };
-
-/** Shrinks a picked image to a ≤480px JPEG data URL so it stays small in the database. */
-function resizeImage(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      const max = 480;
-      const k = Math.min(1, max / Math.max(img.width, img.height));
-      const c = document.createElement("canvas");
-      c.width = Math.round(img.width * k);
-      c.height = Math.round(img.height * k);
-      c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
-      URL.revokeObjectURL(url);
-      resolve(c.toDataURL("image/jpeg", 0.82));
-    };
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("bad image")); };
-    img.src = url;
-  });
-}
 
 export default function PerformerMe() {
   const router = useRouter();
