@@ -78,6 +78,7 @@ export default async function Home() {
       </main>
       <footer className="footer">
         © {new Date().getFullYear()} Jaña Jyl Party · {tr("Жаңа жылыңыз құтты болсын!", "С Новым годом!")}
+        <div style={{ marginTop: 6 }}><Link href="/privacy">{tr("Құпиялық саясаты", "Конфиденциальность")}</Link> · <Link href="/terms">{tr("Пайдалану шарттары", "Условия")}</Link></div>
       </footer>
     </>
   );
