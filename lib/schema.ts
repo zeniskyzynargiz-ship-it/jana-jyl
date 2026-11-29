@@ -234,4 +234,26 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS trust_rewarded INTEGER NOT NULL DEFAU
 -- v8: a Жомарт Санта where everyone transferred
 ALTER TABLE jm_events ADD COLUMN IF NOT EXISTS completed BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE jm_events ADD COLUMN IF NOT EXISTS closed_at TIMESTAMPTZ;
+-- v9: party game rooms; players join by code from their phones (device cookie, no account needed)
+CREATE TABLE IF NOT EXISTS game_rooms (
+  id          BIGSERIAL PRIMARY KEY,
+  code        TEXT NOT NULL UNIQUE,
+  host_user   BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  host_device TEXT NOT NULL,
+  game        TEXT,                 -- null while in the lobby
+  state       JSONB,
+  ver         INTEGER NOT NULL DEFAULT 0,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS game_rooms_host_idx ON game_rooms(host_user, id DESC);
+CREATE TABLE IF NOT EXISTS game_players (
+  id          BIGSERIAL PRIMARY KEY,
+  room_id     BIGINT NOT NULL REFERENCES game_rooms(id) ON DELETE CASCADE,
+  device      TEXT NOT NULL,
+  name        TEXT NOT NULL,
+  joined_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (room_id, device)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS game_players_name_uniq ON game_players(room_id, lower(name));
 `;

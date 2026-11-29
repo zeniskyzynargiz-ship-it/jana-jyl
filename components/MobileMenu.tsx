@@ -19,7 +19,7 @@ const ITEMS: Item[] = [
   { href: "/ayaz", icon: "bell", kk: "Аяз ата шақыру", ru: "Пригласить Деда Мороза" },
   { href: "/ayaz/me", icon: "users", kk: "Аяз ата / Ақшақар болу", ru: "Стать Дедом Морозом / Снегурочкой" },
   { icon: "sparkles", kk: "Сыйлық ұсыныстары", ru: "Идеи подарков", soon: true },
-  { icon: "game", kk: "Жаңа жылдық ойындар", ru: "Новогодние игры", soon: true },
+  { href: "/games", icon: "game", kk: "Жаңа жылдық ойындар", ru: "Новогодние игры" },
 ];
 
 export default function MobileMenu() {
