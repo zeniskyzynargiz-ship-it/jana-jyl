@@ -415,3 +415,13 @@ button.g-pill { cursor: pointer; min-height: 40px; }
 .g-teams { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .g-team { padding: 12px; border-radius: 14px; border: 1px solid var(--line); background: rgba(5, 12, 30, .4); min-width: 0; }
 .g-team.on { border-color: var(--gold); }
+/* admin tables turn into cards on phones */
+@media (max-width: 640px) {
+  .tbl-cards thead { display: none; }
+  .tbl-cards, .tbl-cards tbody, .tbl-cards tr, .tbl-cards td { display: block; width: 100%; }
+  .tbl-cards tr { padding: 10px 12px; margin-bottom: 10px; border: 1px solid var(--line); border-radius: 12px; background: rgba(5, 12, 30, .4); }
+  .tbl-cards td { border: 0; padding: 3px 0; font-size: 14px; overflow-wrap: anywhere; }
+  .tbl-cards td[data-l]::before { content: attr(data-l); display: block; font-size: 11px; color: var(--ink-mute); text-transform: uppercase; letter-spacing: .04em; }
+  .tbl-cards td.tbl-act { padding-top: 8px; }
+  .tbl-cards td.tbl-act .btn { width: 100%; }
+}

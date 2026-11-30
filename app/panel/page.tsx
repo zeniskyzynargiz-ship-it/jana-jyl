@@ -43,7 +43,7 @@ export default function Panel() {
 
   const load = useCallback((search = "") => {
     api<Data>(`/api/panel?q=${encodeURIComponent(search)}`).then(setD).catch((e) => {
-      if (e.code === "LOGIN_REQUIRED") router.replace("/login?next=/panel");
+      if (e.status === 401 || e.status === 403) router.replace("/panel/login");
       else setDenied(true);
     });
   }, [router]);
@@ -74,7 +74,10 @@ export default function Panel() {
   return shell(
     <>
       <div className="card">
-        <h1 style={{ marginTop: 0 }}>👑 {tr("Админ кабинеті", "Админ-кабинет")}</h1>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <h1 style={{ margin: 0 }}>👑 {tr("Админ кабинеті", "Админ-кабинет")}</h1>
+          <button type="button" className="linkbtn" style={{ marginLeft: "auto" }} onClick={async () => { await api("/api/panel/login", { method: "DELETE" }).catch(() => {}); router.replace("/panel/login"); }}>{tr("Шығу", "Выйти")}</button>
+        </div>
         <form onSubmit={(e) => { e.preventDefault(); activate(code); }} style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
           <div style={{ flex: 1, minWidth: 180 }}>
             <label className="f" htmlFor="code">{tr("Клиенттің 6 санды коды (төлем түскен соң)", "6-значный код клиента (после оплаты)")}</label>
@@ -102,13 +105,13 @@ export default function Panel() {
       <div className="card">
         <h2 style={{ marginTop: 0 }}>{tr("Төлем күтудегі кодтар", "Ожидают оплаты")} ({d.pending.length})</h2>
         {d.pending.length === 0 ? <p className="soft small">{tr("Күтудегі код жоқ.", "Ожидающих кодов нет.")}</p> : (
-          <div className="tbl-wrap"><table className="tbl">
+          <div className="tbl-wrap"><table className="tbl tbl-cards">
             <thead><tr><th>{tr("Код", "Код")}</th><th>{tr("Тариф", "Тариф")}</th><th>{tr("Сома", "Сумма")}</th><th>{tr("Кім", "Кто")}</th><th>{tr("Қалды", "Осталось")}</th><th /></tr></thead>
             <tbody>{d.pending.map((o) => (
               <tr key={o.id}>
-                <td><b className="gold">{o.code}</b></td><td>{tr(productByKey(o.product)?.kk ?? o.product, productByKey(o.product)?.ru ?? o.product)}</td>
-                <td>{tenge(o.amount)}</td><td>{o.name || ""}<br /><span className="soft">{o.email}</span></td><td>{timeLeft(o.expiresAt, lang)}</td>
-                <td><button type="button" className="btn btn-red btn-sm" disabled={busy} onClick={() => activate(o.code)}>{tr("Қосу", "Подключить")}</button></td>
+                <td data-l={tr("Код", "Код")}><b className="gold">{o.code}</b></td><td data-l={tr("Тариф", "Тариф")}>{tr(productByKey(o.product)?.kk ?? o.product, productByKey(o.product)?.ru ?? o.product)}</td>
+                <td data-l={tr("Сома", "Сумма")}>{tenge(o.amount)}</td><td data-l={tr("Кім", "Кто")}>{o.name || ""}<br /><span className="soft">{o.email}</span></td><td data-l={tr("Қалды", "Осталось")}>{timeLeft(o.expiresAt, lang)}</td>
+                <td className="tbl-act"><button type="button" className="btn btn-red btn-sm" disabled={busy} onClick={() => activate(o.code)}>{tr("Қосу", "Подключить")}</button></td>
               </tr>
             ))}</tbody>
           </table></div>
@@ -137,13 +140,13 @@ export default function Panel() {
       <div className="card">
         <h2 style={{ marginTop: 0 }}>{tr("Ережені бұзғандар", "Нарушители")} ({d.bans.length})</h2>
         {d.bans.length === 0 ? <p className="soft small">{tr("Бұғатталған адам жоқ.", "Заблокированных нет.")}</p> : (
-          <div className="tbl-wrap"><table className="tbl">
+          <div className="tbl-wrap"><table className="tbl tbl-cards">
             <thead><tr><th>{tr("Кім", "Кто")}</th><th>{tr("Себебі", "Причина")}</th><th>{tr("Қай Санта", "Какой Санта")}</th><th>{tr("Дейін", "До")}</th><th /></tr></thead>
             <tbody>{d.bans.map((b) => (
               <tr key={b.id}>
-                <td>{b.member || b.name || "—"}<br /><span className="soft">{b.email}</span></td><td>{reason(b.reason)}</td>
-                <td>{b.eventCode ? <Link href={`/jomart/${b.eventCode}`}>{b.event}</Link> : "—"}</td><td>{fmtWhen(b.until, lang)}</td>
-                <td><button type="button" className="linkbtn" onClick={() => unban(b.id)}>{tr("Алып тастау", "Снять")}</button></td>
+                <td data-l={tr("Кім", "Кто")}>{b.member || b.name || "—"}<br /><span className="soft">{b.email}</span></td><td data-l={tr("Себебі", "Причина")}>{reason(b.reason)}</td>
+                <td data-l={tr("Қай Санта", "Какой Санта")}>{b.eventCode ? <Link href={`/jomart/${b.eventCode}`}>{b.event}</Link> : "—"}</td><td data-l={tr("Дейін", "До")}>{fmtWhen(b.until, lang)}</td>
+                <td className="tbl-act"><button type="button" className="linkbtn" onClick={() => unban(b.id)}>{tr("Алып тастау", "Снять")}</button></td>
               </tr>
             ))}</tbody>
           </table></div>
@@ -163,14 +166,14 @@ export default function Panel() {
           <input className="input" style={{ margin: 0 }} value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("Пошта не аты бойынша іздеу", "Поиск по почте или имени")} />
           <button className="btn btn-ghost">{tr("Іздеу", "Найти")}</button>
         </form>
-        <div className="tbl-wrap" style={{ marginTop: 10 }}><table className="tbl">
+        <div className="tbl-wrap" style={{ marginTop: 10 }}><table className="tbl tbl-cards">
           <thead><tr><th>{tr("Адам", "Пользователь")}</th><th>{tr("Тіркелді", "Регистрация")}</th><th>{tr("Тариф", "Тариф")}</th><th>{tr("Белсенділік", "Активность")}</th></tr></thead>
           <tbody>{d.users.map((u) => (
             <tr key={u.id}>
-              <td>{u.banned && "⛔ "}{u.name || "—"}<br /><span className="soft">{u.email}</span></td>
-              <td>{fmtWhen(u.createdAt, lang)}</td>
-              <td>{u.unlimitedUntil && new Date(u.unlimitedUntil) > new Date() ? tr("Шексіз", "Безлимит") : `🎁${u.santaCredits} · 💸${u.jomartCredits}`}{u.games && " · 🎲"}</td>
-              <td>{tr("Санта", "Санта")}: {u.santas} · {tr("Жомарт", "Щедрый")}: {u.jomarts} · {tr("аударды", "перевёл")}: {u.sent_ok}</td>
+              <td data-l={tr("Адам", "Пользователь")}>{u.banned && "⛔ "}{u.name || "—"}<br /><span className="soft">{u.email}</span></td>
+              <td data-l={tr("Тіркелді", "Регистрация")}>{fmtWhen(u.createdAt, lang)}</td>
+              <td data-l={tr("Тариф", "Тариф")}>{u.unlimitedUntil && new Date(u.unlimitedUntil) > new Date() ? tr("Шексіз", "Безлимит") : `🎁${u.santaCredits} · 💸${u.jomartCredits}`}{u.games && " · 🎲"}</td>
+              <td data-l={tr("Белсенділік", "Активность")}>{tr("Санта", "Санта")}: {u.santas} · {tr("Жомарт", "Щедрый")}: {u.jomarts} · {tr("аударды", "перевёл")}: {u.sent_ok}</td>
             </tr>
           ))}</tbody>
         </table></div>

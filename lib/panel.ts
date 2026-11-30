@@ -1,6 +1,49 @@
+import { createHash, createHmac, timingSafeEqual } from "crypto";
+import { cookies } from "next/headers";
 import { query } from "./db";
 import { AppError } from "./santa";
-import { requireUser, type User } from "./auth";
+import { currentUser, type User } from "./auth";
+
+// A separate admin login (no account needed): ADMIN_LOGIN + ADMIN_PASSWORD env vars, set only in Vercel.
+const ADMIN_COOKIE = "jjp_admin";
+const ADMIN_DAYS = 7;
+export const adminLoginEnabled = () => !!(process.env.ADMIN_LOGIN && process.env.ADMIN_PASSWORD);
+const adminKey = () => createHash("sha256").update(`jjp-admin:${process.env.ADMIN_LOGIN}:${process.env.ADMIN_PASSWORD}`).digest();
+const sign = (exp: string) => createHmac("sha256", adminKey()).update(exp).digest("base64url");
+const same = (a: string, b: string) => {
+  const x = createHash("sha256").update(a).digest(), y = createHash("sha256").update(b).digest();
+  return timingSafeEqual(x, y) && a === b;
+};
+
+async function hasAdminCookie() {
+  if (!adminLoginEnabled()) return false;
+  const v = (await cookies()).get(ADMIN_COOKIE)?.value ?? "";
+  const [exp, sig] = v.split(".");
+  return !!exp && !!sig && +exp > Date.now() && same(sig, sign(exp));
+}
+
+const fails = new Map<string, { n: number; at: number }>();
+export async function adminLogin(b: any, ip: string) {
+  if (!adminLoginEnabled()) throw new AppError(400, "Админ логині әлі қосылмаған", "ADMIN_LOGIN_OFF");
+  const f = fails.get(ip);
+  if (f && f.n >= 5 && Date.now() - f.at < 15 * 60_000) throw new AppError(429, "Тым көп қате әрекет. 15 минуттан кейін қайталаңыз.");
+  const ok = same(String(b?.login ?? "").trim(), process.env.ADMIN_LOGIN!) && same(String(b?.password ?? ""), process.env.ADMIN_PASSWORD!);
+  if (!ok) {
+    fails.set(ip, { n: (f && Date.now() - f.at < 15 * 60_000 ? f.n : 0) + 1, at: Date.now() });
+    await new Promise((r) => setTimeout(r, 800));
+    throw new AppError(400, "Логин не құпиясөз қате");
+  }
+  fails.delete(ip);
+  const exp = String(Date.now() + ADMIN_DAYS * 86400_000);
+  (await cookies()).set(ADMIN_COOKIE, `${exp}.${sign(exp)}`, {
+    httpOnly: true, sameSite: "strict", secure: process.env.NODE_ENV === "production", path: "/", maxAge: ADMIN_DAYS * 86400,
+  });
+  return { ok: true };
+}
+export async function adminLogout() {
+  (await cookies()).delete(ADMIN_COOKIE);
+  return { ok: true };
+}
 
 /** Site admins are listed by email in the ADMIN_EMAILS env var (comma separated). */
 export function isSiteAdmin(u: Pick<User, "email"> | null) {
@@ -9,10 +52,12 @@ export function isSiteAdmin(u: Pick<User, "email"> | null) {
   return list.includes(u.email.toLowerCase());
 }
 
+/** Site admin by account email, or by the separate admin login. */
+export async function isAdminRequest() {
+  return isSiteAdmin(await currentUser()) || (await hasAdminCookie());
+}
 export async function requireAdmin() {
-  const u = await requireUser();
-  if (!isSiteAdmin(u)) throw new AppError(403, "Бұл бет тек сайт әкімшісіне арналған", "NOT_ADMIN");
-  return u;
+  if (!(await isAdminRequest())) throw new AppError(403, "Бұл бет тек сайт әкімшісіне арналған", "NOT_ADMIN");
 }
 
 export async function panelData(search: string) {
