@@ -21,4 +21,4 @@ export const productByKey = (k: unknown) => PRODUCTS.find((p) => p.key === k);
 
 export const ORDER_HOURS = 72;
 /** Admin's WhatsApp, international format without "+". */
-export const WHATSAPP = (process.env.NEXT_PUBLIC_WHATSAPP || "77764831712").replace(/\D/g, "");
+export const WHATSAPP = (process.env.NEXT_PUBLIC_WHATSAPP || "77056371337").replace(/\D/g, "");
