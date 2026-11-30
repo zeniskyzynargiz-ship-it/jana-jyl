@@ -7,8 +7,10 @@ import { currentUser, type User } from "./auth";
 // A separate admin login (no account needed): ADMIN_LOGIN + ADMIN_PASSWORD env vars, set only in Vercel.
 const ADMIN_COOKIE = "jjp_admin";
 const ADMIN_DAYS = 7;
-export const adminLoginEnabled = () => !!(process.env.ADMIN_LOGIN && process.env.ADMIN_PASSWORD);
-const adminKey = () => createHash("sha256").update(`jjp-admin:${process.env.ADMIN_LOGIN}:${process.env.ADMIN_PASSWORD}`).digest();
+// stray spaces or quotes pasted into Vercel are ignored
+const envVal = (k: string) => (process.env[k] || "").trim().replace(/^["']|["']$/g, "");
+export const adminLoginEnabled = () => !!(envVal("ADMIN_LOGIN") && envVal("ADMIN_PASSWORD"));
+const adminKey = () => createHash("sha256").update(`jjp-admin:${envVal("ADMIN_LOGIN")}:${envVal("ADMIN_PASSWORD")}`).digest();
 const sign = (exp: string) => createHmac("sha256", adminKey()).update(exp).digest("base64url");
 const same = (a: string, b: string) => {
   const x = createHash("sha256").update(a).digest(), y = createHash("sha256").update(b).digest();
@@ -27,7 +29,7 @@ export async function adminLogin(b: any, ip: string) {
   if (!adminLoginEnabled()) throw new AppError(400, "Админ логині әлі қосылмаған", "ADMIN_LOGIN_OFF");
   const f = fails.get(ip);
   if (f && f.n >= 5 && Date.now() - f.at < 15 * 60_000) throw new AppError(429, "Тым көп қате әрекет. 15 минуттан кейін қайталаңыз.");
-  const ok = same(String(b?.login ?? "").trim(), process.env.ADMIN_LOGIN!) && same(String(b?.password ?? ""), process.env.ADMIN_PASSWORD!);
+  const ok = same(String(b?.login ?? "").trim().toLowerCase(), envVal("ADMIN_LOGIN").toLowerCase()) && same(String(b?.password ?? "").trim(), envVal("ADMIN_PASSWORD"));
   if (!ok) {
     fails.set(ip, { n: (f && Date.now() - f.at < 15 * 60_000 ? f.n : 0) + 1, at: Date.now() });
     await new Promise((r) => setTimeout(r, 800));
