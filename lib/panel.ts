@@ -44,7 +44,7 @@ export async function panelData(search: string) {
       FROM orders o JOIN users u ON u.id = o.user_id WHERE o.status = 'paid' ORDER BY o.paid_at DESC LIMIT 20`);
   const like = `%${search.toLowerCase()}%`;
   const users = await query(
-    `SELECT u.id::text AS id, u.email, u.name, u.created_at AS "createdAt", u.jm_credits AS credits,
+    `SELECT u.id::text AS id, u.email, u.name, u.created_at AS "createdAt", u.jm_credits AS credits, u.santa_credits AS "santaCredits", u.jm_open_credits AS "jomartCredits",
             u.unlimited_until AS "unlimitedUntil", u.games_paid AS games,
             (SELECT count(*)::int FROM events e WHERE e.owner_id = u.id) AS santas,
             (SELECT count(*)::int FROM jm_members m WHERE m.user_id = u.id AND m.status = 'approved') AS jomarts,

@@ -1,6 +1,7 @@
 // End-to-end flow against a running server: BASE=http://localhost:3000 npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import pg from "pg";
 
 const BASE = process.env.BASE || "http://localhost:3000";
 
@@ -34,6 +35,13 @@ async function newAdmin() {
   const a = client();
   const email = `admin_${uniq()}@test.kz`;
   assert.equal((await a("/api/auth/register", "POST", { email, password: "secret1", name: "Әсем" })).status, 200);
+  // opening a Secret Santa is paid: give the test account a few openings
+  if (process.env.DATABASE_URL) {
+    const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    await db.connect();
+    await db.query("UPDATE users SET santa_credits = 5 WHERE email = $1", [email]);
+    await db.end();
+  }
   return { a, email };
 }
 
@@ -145,6 +153,10 @@ test("shared link: pick name, taken names locked, not-me, requests, address, dra
     assert.equal((await c(`/api/join/${code}/wishes`, "PUT", { wishes: [`${n}1`, `${n}2`, `${n}3`] })).status, 200);
     assert.equal((await c(`/api/join/${code}/profile`, "PUT", { postalCode: "050000", city: "Алматы", address: `${n} көшесі 1`, phone: "+7 701 000 00 00" })).status, 200);
   }
+  // Бекзат: "any gift is fine" instead of three wishes
+  assert.equal((await ph.bekzat(`/api/join/${bCode}/wishes`, "PUT", { wishes: [] })).status, 400);
+  assert.equal((await ph.bekzat(`/api/join/${bCode}/wishes`, "PUT", { wishes: [], anyGift: true })).status, 200);
+  assert.equal((await ph.bekzat(`/api/join/${bCode}`)).data.anyGift, true);
   // profile requires the bound device
   assert.equal((await client()(`/api/join/${aselCode}/profile`, "PUT", { city: "x" })).status, 403);
 
@@ -160,6 +172,7 @@ test("shared link: pick name, taken names locked, not-me, requests, address, dra
     assert.notEqual(me.target.name, n);
     assert.equal(me.target.profile.address, `${me.target.name} көшесі 1`);
     assert.equal(me.target.profile.city, "Алматы");
+    assert.equal(me.target.anyGift, me.target.name === "Бекзат", "the giver sees 'any gift'");
     seen.add(me.target.name);
   }
   assert.equal(seen.size, 5);

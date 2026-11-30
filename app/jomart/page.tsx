@@ -9,7 +9,7 @@ import { fmtWhen } from "@/lib/jomart-ui";
 import JomartRules from "@/components/JomartRules";
 import Stars from "@/components/Stars";
 
-type Open = { code: string; title: string; about: string | null; minAmount: number; maxAmount: number; maxPeople: number; joinUntil: string; payUntil: string; createdAt: string; owner: string; ownerStars: number; approved: number };
+type Open = { code: string; title: string; about: string | null; minAmount: number; maxAmount: number; maxPeople: number; joinUntil: string; payUntil: string; createdAt: string; owner: string; ownerStars: number; approved: number; entryFee: number };
 type Hist = { code: string; title: string; completed: boolean; closedAt: string | null; minAmount: number; maxAmount: number; pairs: number; confirmed: number };
 type Mine = { code: string; title: string; status: string; joinUntil: string; payUntil: string; owner: boolean };
 
@@ -55,8 +55,8 @@ export default function JomartHome() {
             </div>
           )}
           <p className="soft small" style={{ margin: 0 }}>
-            {tr("Ұпай: әр адал аударым +10, бәрі аударған Сантаға қатысу +5, бәрі аударған Сантаны ұйымдастыру +20, аудармай қалу −50. Жұлдыздар: 10, 30, 60, 100 және 150 ұпайда. Әр жаңа жұлдызға 1 тегін қосылу 🎁. Жомарт Санта ашу үшін кемінде 3 жұлдыз керек.",
-                "Очки: каждый честный перевод +10, участие в Санте, где все перевели +5, организация такого Санты +20, не перевёл −50. Звёзды: на 10, 30, 60, 100 и 150 очках. За каждую новую звезду 1 бесплатное участие 🎁. Чтобы открыть Щедрого Санту, нужно минимум 3 звезды.")}
+            {tr("Ұпай: әр адал аударым +10, бәрі аударған Сантаға қатысу +5, бәрі аударған Сантаны ұйымдастыру +20, аудармай қалу −50. Жұлдыздар: 10, 30, 60, 100 және 150 ұпайда. Әр жаңа жұлдызға 1 тегін Құпия Санта ашу 🎁. Жомарт Санта ашу үшін кемінде 3 жұлдыз және тариф керек.",
+                "Очки: каждый честный перевод +10, участие в Санте, где все перевели +5, организация такого Санты +20, не перевёл −50. Звёзды: на 10, 30, 60, 100 и 150 очках. За каждую новую звезду 1 бесплатный Тайный Санта 🎁. Чтобы открыть Щедрого Санту, нужно минимум 3 звезды и тариф.")}
           </p>
         </div>
 
@@ -88,7 +88,7 @@ export default function JomartHome() {
               </div>
               {e.about && <p className="small" style={{ margin: "6px 0", whiteSpace: "pre-wrap" }}>{e.about}</p>}
               <div className="small soft">
-                {tr("Орын", "Мест")}: {e.approved}/{e.maxPeople} · 🎲 {fmtWhen(e.joinUntil, lang)} · 💸 {fmtWhen(e.payUntil, lang)}{tr(" дейін", "")}
+                {e.entryFee > 0 ? tr(`Тіркелу: ${tenge(e.entryFee)}`, `Взнос: ${tenge(e.entryFee)}`) : tr("Тегін", "Бесплатно")} · {tr("Орын", "Мест")}: {e.approved}/{e.maxPeople} · 🎲 {fmtWhen(e.joinUntil, lang)} · 💸 {fmtWhen(e.payUntil, lang)}{tr(" дейін", "")}
               </div>
             </Link>
           ))}

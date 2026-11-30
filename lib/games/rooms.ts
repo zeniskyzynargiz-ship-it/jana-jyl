@@ -26,7 +26,7 @@ export async function myRooms(userId: string) {
 
 export async function createRoom(user: { id: string; name: string | null }, device: string, admin: boolean, rawName: unknown) {
   const acc = await gameAccess(user.id, admin);
-  if (!acc.games && !acc.freeLeft) throw new AppError(402, "Ойындар пакеті керек. Бір бөлме тегін, келесісі үшін пакет алыңыз.", "NEED_GAMES");
+  if (!acc.games && !acc.freeLeft) throw new AppError(402, "Ойындар кез келген тарифтің ішінде бар (490 ₸-ден). Бір бөлме тегін болды.", "NEED_GAMES");
   const name = cleanName(rawName ?? user.name ?? "");
   return tx(async (c) => {
     for (let i = 0; i < 6; i++) {

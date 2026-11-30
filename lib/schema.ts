@@ -256,4 +256,10 @@ CREATE TABLE IF NOT EXISTS game_players (
   UNIQUE (room_id, device)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS game_players_name_uniq ON game_players(room_id, lower(name));
+-- v10: paid Secret Santa / Жомарт opening credits, organizer's own entry fee, "any gift is fine"
+ALTER TABLE users ADD COLUMN IF NOT EXISTS santa_credits INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS jm_open_credits INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE jm_events ADD COLUMN IF NOT EXISTS entry_fee INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE jm_events ADD COLUMN IF NOT EXISTS entry_whatsapp TEXT;
+ALTER TABLE participants ADD COLUMN IF NOT EXISTS any_gift BOOLEAN NOT NULL DEFAULT false;
 `;

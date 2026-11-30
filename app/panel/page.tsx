@@ -13,7 +13,7 @@ type Data = {
   stats: Record<string, number>;
   pending: { id: string; code: string; product: string; amount: number; expiresAt: string; email: string; name: string | null }[];
   paid: { id: string; code: string; product: string; amount: number; paidAt: string; email: string; name: string | null }[];
-  users: { id: string; email: string; name: string | null; createdAt: string; credits: number; unlimitedUntil: string | null; games: boolean; santas: number; jomarts: number; sent_ok: number; banned: boolean }[];
+  users: { id: string; email: string; name: string | null; createdAt: string; credits: number; santaCredits: number; jomartCredits: number; unlimitedUntil: string | null; games: boolean; santas: number; jomarts: number; sent_ok: number; banned: boolean }[];
   active: { email: string; name: string | null; n: number }[];
   bans: { id: string; reason: string; until: string; email: string | null; name: string | null; member: string | null; event: string | null; eventCode: string | null }[];
 };
@@ -29,6 +29,17 @@ export default function Panel() {
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [found, setFound] = useState<{ code: string; product: string; amount: number; status: string; expiresAt: string; email: string; name: string | null } | null>(null);
+  const [lookErr, setLookErr] = useState("");
+
+  // as soon as 6 digits are typed, look the order up
+  useEffect(() => {
+    setFound(null); setLookErr("");
+    if (code.length !== 6) return;
+    let live = true;
+    api<any>(`/api/panel/order?code=${code}`).then((o) => { if (live) setFound(o); }).catch((e) => { if (live) setLookErr(e.message); });
+    return () => { live = false; };
+  }, [code]);
 
   const load = useCallback((search = "") => {
     api<Data>(`/api/panel?q=${encodeURIComponent(search)}`).then(setD).catch((e) => {
@@ -71,6 +82,19 @@ export default function Panel() {
           </div>
           <button className="btn btn-red" disabled={busy || code.length !== 6}><Icon name="check" /> {tr("Тарифті қосу", "Подключить тариф")}</button>
         </form>
+        {found && (
+          <div className="booking" style={{ marginTop: 12 }}>
+            <div><b>{found.name || "—"}</b> <span className="soft small">{found.email}</span></div>
+            <div className="small">{tr(productByKey(found.product)?.kk ?? found.product, productByKey(found.product)?.ru ?? found.product)} · <b className="gold">{tenge(found.amount)}</b></div>
+            <div className="small soft">
+              {found.status === "pending" ? tr(`Төлем күтуде · қалды: ${timeLeft(found.expiresAt, lang)}`, `Ждёт оплаты · осталось: ${timeLeft(found.expiresAt, lang)}`)
+                : found.status === "paid" ? tr("Бұл код бұрын қосылған ✅", "Этот код уже подключён ✅")
+                : found.status === "expired" ? tr("Кодтың мерзімі өткен", "Срок кода истёк") : tr("Бас тартылған", "Отменён")}
+            </div>
+            {found.status === "pending" && <button type="button" className="btn btn-red btn-block mt" disabled={busy} onClick={() => activate(found.code)}><Icon name="check" /> {tr("Төлем түсті, қосу", "Оплата есть, подключить")}</button>}
+          </div>
+        )}
+        {lookErr && <div className="err">{lookErr}</div>}
         {msg && <div className="note">{msg}</div>}
         {err && <div className="err">{err}</div>}
       </div>
@@ -145,7 +169,7 @@ export default function Panel() {
             <tr key={u.id}>
               <td>{u.banned && "⛔ "}{u.name || "—"}<br /><span className="soft">{u.email}</span></td>
               <td>{fmtWhen(u.createdAt, lang)}</td>
-              <td>{u.unlimitedUntil && new Date(u.unlimitedUntil) > new Date() ? tr("Шексіз", "Безлимит") : `${u.credits} ${tr("қосылу", "участий")}`}{u.games && " · 🎲"}</td>
+              <td>{u.unlimitedUntil && new Date(u.unlimitedUntil) > new Date() ? tr("Шексіз", "Безлимит") : `🎁${u.santaCredits} · 💸${u.jomartCredits}`}{u.games && " · 🎲"}</td>
               <td>{tr("Санта", "Санта")}: {u.santas} · {tr("Жомарт", "Щедрый")}: {u.jomarts} · {tr("аударды", "перевёл")}: {u.sent_ok}</td>
             </tr>
           ))}</tbody>

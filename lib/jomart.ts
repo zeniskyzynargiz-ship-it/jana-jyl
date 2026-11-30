@@ -4,7 +4,7 @@ import { pool, query, tx } from "./db";
 import { AppError } from "./santa";
 import { inviteCode } from "./codes";
 import { drawCycle } from "./draw";
-import { chargeJoin, planOf, refundJoins } from "./billing";
+import { chargeOpen, planOf, refundJoins } from "./billing";
 import { notify } from "./notify";
 import { CREATE_STARS, rewardTrust, starsOfMany, trustOf } from "./trust";
 
@@ -73,7 +73,7 @@ const cleanThreads = (s: unknown) => clean(s, 40).replace(/^@+/, "").replace(/^h
 
 type Ev = {
   id: string; code: string; owner_id: string; title: string; about: string | null; min_amount: number; max_amount: number;
-  max_people: number; join_until: Date; pay_until: Date; listed: boolean; status: string; drawn_at: Date | null;
+  max_people: number; join_until: Date; pay_until: Date; listed: boolean; status: string; drawn_at: Date | null; entry_fee?: number; entry_whatsapp?: string | null;
 };
 type Mem = {
   id: string; event_id: string; user_id: string; name: string; threads: string | null; phone: string; card_enc: string | null;
@@ -222,26 +222,33 @@ export async function createJomart(userId: string, b: any, isAdmin = false) {
     throw new AppError(400, "Аудару уақыты жеребеден кейін 3 сағаттан 2 күнге дейін болуы керек");
   const about = clean(b?.about, 600) || null;
   const listed = b?.listed !== false;
-  for (let i = 0; i < 5; i++) {
-    const code = inviteCode(7);
-    try {
-      await query(
-        `INSERT INTO jm_events (code, owner_id, title, about, min_amount, max_amount, max_people, join_until, pay_until, listed)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-        [code, userId, title, about, min, max, maxPeople, joinUntil, payUntil, listed]
-      );
-      return { code };
-    } catch (e: any) {
-      if (e?.code !== "23505") throw e;
-    }
+  // the organizer may charge their own entry fee, paid to them via WhatsApp (not through the site)
+  const fee = b?.entryFee ? parseAmount(b.entryFee) : 0;
+  if (!(fee >= 0 && fee <= 100_000)) throw new AppError(400, "Тіркелу ақысы 0-ден 100 000 ₸-ге дейін болуы керек");
+  let wa: string | null = null;
+  if (fee > 0) {
+    wa = normPhone(b?.entryWhatsapp);
+    if (!wa) throw new AppError(400, "Тіркелу ақысы үшін WhatsApp нөміріңізді жазыңыз");
   }
-  throw new AppError(500, "Код жасау мүмкін болмады, қайталап көріңіз");
+  return tx(async (c) => {
+    await chargeOpen(c, userId, "jomart", isAdmin);
+    for (let i = 0; i < 5; i++) {
+      const code = inviteCode(7);
+      const r = await c.query(
+        `INSERT INTO jm_events (code, owner_id, title, about, min_amount, max_amount, max_people, join_until, pay_until, listed, entry_fee, entry_whatsapp)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT (code) DO NOTHING RETURNING id`,
+        [code, userId, title, about, min, max, maxPeople, joinUntil, payUntil, listed, fee, wa]
+      );
+      if (r.rowCount) return { code };
+    }
+    throw new AppError(500, "Код жасау мүмкін болмады, қайталап көріңіз");
+  });
 }
 
 export async function listJomart(userId: string | null) {
   const open = await query(
     `SELECT e.code, e.title, e.about, e.min_amount AS "minAmount", e.max_amount AS "maxAmount", e.max_people AS "maxPeople",
-            e.join_until AS "joinUntil", e.pay_until AS "payUntil", e.created_at AS "createdAt", e.owner_id::text AS "ownerId",
+            e.join_until AS "joinUntil", e.pay_until AS "payUntil", e.created_at AS "createdAt", e.owner_id::text AS "ownerId", e.entry_fee AS "entryFee",
             coalesce(u.name, 'Санта') AS owner,
             (SELECT count(*)::int FROM jm_members m WHERE m.event_id = e.id AND m.status = 'approved') AS approved
        FROM jm_events e JOIN users u ON u.id = e.owner_id WHERE e.listed AND e.status = 'open' AND e.join_until > now()
@@ -389,6 +396,7 @@ export async function viewJomart(code: string, userId: string | null, device: st
         code: ev.code, title: ev.title, about: ev.about || "", minAmount: ev.min_amount, maxAmount: ev.max_amount,
         maxPeople: ev.max_people, joinUntil: ev.join_until, payUntil: ev.pay_until, status: ev.status, listed: ev.listed,
         approved: counts.approved, pending: counts.pending, isOwner,
+        entryFee: ev.entry_fee ?? 0, entryWhatsapp: ev.entry_whatsapp ?? null,
       },
       me: me ? { status: me.status, name: me.name, threads: me.threads, last4: me.card_last4 } : null,
       banned,
@@ -433,7 +441,7 @@ export async function joinJomart(code: string, userId: string, device: string, b
     if (isOwner && approved >= ev.max_people && prev?.status !== "approved") throw new AppError(400, "Орын қалмады");
     const status = prev?.status === "approved" || isOwner ? "approved" : "pending";
     const active = prev && (prev.status === "pending" || prev.status === "approved");
-    const paidWith = active ? (prev as any).paid_with : await chargeJoin(c, userId);
+    const paidWith = active ? (prev as any).paid_with : null; // joining is free; an organizer's own fee is settled with them
     const vals = [ev.id, userId, name, threads, phone, encryptCard(card), hash, card.slice(-4), device, status, paidWith];
     if (prev)
       await c.query(

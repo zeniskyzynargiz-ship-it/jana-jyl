@@ -10,7 +10,7 @@ import { ORDER_HOURS, PRODUCTS, WHATSAPP, productByKey } from "@/lib/plans";
 import { fmtWhen, timeLeft } from "@/lib/jomart-ui";
 
 type Order = { id: string; product: string; amount: number; code: string; status: string; expiresAt: string; paidAt: string | null };
-type Billing = { plan: { credits: number; unlimitedUntil: string | null; games: boolean; freeUsed: boolean }; orders: Order[] };
+type Billing = { plan: { credits: number; santaCredits: number; jomartCredits: number; unlimitedUntil: string | null; games: boolean; freeUsed: boolean }; orders: Order[] };
 
 export default function Pricing() {
   const router = useRouter();
@@ -62,13 +62,13 @@ export default function Pricing() {
           <div style={{ fontSize: 40 }}>⭐️</div>
           <h1 style={{ marginTop: 4 }}>{tr("Тарифтер", "Тарифы")}</h1>
           <p className="soft">
-            {tr("Достар арасындағы Құпия Санта әрқашан тегін. Жомарт Сантаға бірінші қосылу да тегін. Одан әрі төмендегі тарифтің бірін таңдаңыз.",
-                "Тайный Санта среди друзей всегда бесплатный. Первое участие в Щедром Санте тоже бесплатно. Дальше выберите один из тарифов ниже.")}
+            {tr("Құпия Санта мен Жомарт Сантаны ашу ақылы, ал оларға қатысу тегін. Жаңа жылдық ойындар әр тарифтің ішінде бар.",
+                "Открыть Тайного или Щедрого Санту платно, а участвовать бесплатно. Новогодние игры входят в каждый тариф.")}
           </p>
           {b && (
             <div className="jm-facts">
-              <div><span>{tr("Тегін қосылу", "Бесплатное участие")}</span><b>{b.plan.freeUsed ? tr("Қолданылды", "Использовано") : tr("Бар ✓", "Есть ✓")}</b></div>
-              <div><span>{tr("Қалған қосылу", "Осталось участий")}</span><b>{b.plan.unlimitedUntil ? "∞" : b.plan.credits}</b></div>
+              <div><span>{tr("Құпия Санта ашу", "Открыть Тайного Санту")}</span><b>{b.plan.unlimitedUntil ? "∞" : b.plan.santaCredits}</b></div>
+              <div><span>{tr("Жомарт Санта ашу", "Открыть Щедрого Санту")}</span><b>{b.plan.unlimitedUntil ? "∞" : b.plan.jomartCredits}</b></div>
               <div><span>{tr("Шексіз тариф", "Безлимит")}</span><b>{b.plan.unlimitedUntil ? `${tr("", "до ")}${fmtWhen(b.plan.unlimitedUntil, lang)}${tr(" дейін", "")}` : "—"}</b></div>
               <div><span>{tr("Ойындар", "Игры")}</span><b>{b.plan.games ? tr("Ашық ✓", "Открыты ✓") : "—"}</b></div>
             </div>
@@ -96,7 +96,7 @@ export default function Pricing() {
               💬 {tr("WhatsApp-қа жазу", "Написать в WhatsApp")}
             </a>
             <p className="small soft" style={{ textAlign: "center" }}>
-              {tr(`Код ${ORDER_HOURS} сағат жарамды. Уақыты өтсе, жаңа код алыңыз.`, `Код действует ${ORDER_HOURS} часа. Если время вышло, получите новый.`)}{" "}
+              {tr(`Код ${ORDER_HOURS} сағат (${ORDER_HOURS / 24} күн) жарамды. Уақыты өтсе, жаңа код алыңыз.`, `Код действует ${ORDER_HOURS} часа (${ORDER_HOURS / 24} дня). Если время вышло, получите новый.`)}{" "}
               <button type="button" className="linkbtn" onClick={() => cancel(open.id)}>{tr("Бас тарту", "Отменить")}</button>
             </p>
           </div>
@@ -105,10 +105,10 @@ export default function Pricing() {
         {err && <div className="err">{err}</div>}
 
         <div className="plan-grid">
-          {PRODUCTS.map((p) => (
+          {PRODUCTS.filter((p) => !p.hidden).map((p) => (
             <div key={p.key} className={`plan ${p.key === "unlimited" ? "plan-best" : ""}`}>
               {p.key === "unlimited" && <span className="plan-tag">{tr("Ең тиімді", "Выгоднее всего")}</span>}
-              <div className="plan-name">{p.key === "games" ? "🎲" : p.key === "unlimited" ? "👑" : "🎁"} {tr(p.kk, p.ru)}</div>
+              <div className="plan-name">{p.key === "santa" ? "🎁" : p.key === "unlimited" ? "👑" : "💸"} {tr(p.kk, p.ru)}</div>
               <div className="plan-price">{tenge(p.amount)}</div>
               {p.joins && p.joins > 1 && <div className="small gold">{tenge(Math.round(p.amount / p.joins))} / {tr("бірі", "за один")}</div>}
               <p className="small soft" style={{ flex: 1 }}>{tr(p.noteKk, p.noteRu)}</p>
@@ -122,9 +122,9 @@ export default function Pricing() {
         <div className="card">
           <h2 style={{ marginTop: 0 }}>{tr("Не тегін?", "Что бесплатно?")}</h2>
           <ul className="soft" style={{ margin: 0, paddingLeft: 20 }}>
-            <li>{tr("Достар, отбасы, әріптестер арасындағы Құпия Санта: шексіз және тегін.", "Тайный Санта среди друзей, семьи, коллег: без ограничений и бесплатно.")}</li>
-            <li>{tr("Жомарт Сантаны ашу: тегін.", "Создать Щедрого Санту: бесплатно.")}</li>
-            <li>{tr("Жомарт Сантаға бірінші рет қосылу: тегін.", "Первое участие в Щедром Санте: бесплатно.")}</li>
+            <li>{tr("Құпия Сантаға шақырылған достарыңызға қатысу: тегін.", "Участие в Тайном Санте по приглашению: бесплатно.")}</li>
+            <li>{tr("Жомарт Сантаға қосылу: тегін. Ұйымдастырушы өзі тіркелу ақысын сұраса, оны өзіне төлейсіз.", "Участие в Щедром Санте: бесплатно. Если организатор берёт свой взнос, он оплачивается ему напрямую.")}</li>
+            <li>{tr("Ойын бөлмесіне кодпен қосылу: тегін. Бір бөлме ашу да тегін сынап көруге.", "Войти в игровую комнату по коду: бесплатно. Одну комнату можно открыть бесплатно на пробу.")}</li>
             <li>{tr("Аяз ата мен Ақшақарды іздеу және тапсырыс беру: тегін.", "Поиск и заказ Деда Мороза и Снегурочки: бесплатно.")}</li>
           </ul>
           {guest && <Link href="/login?next=/pricing" className="btn btn-red mt"><Icon name="arrow" /> {tr("Кіру / тіркелу", "Войти / зарегистрироваться")}</Link>}

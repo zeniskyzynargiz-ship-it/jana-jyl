@@ -10,11 +10,11 @@ import { api, tenge } from "@/lib/client";
 import { useLang, useTr } from "@/lib/lang";
 
 type View = {
-  code: string; name: string; accepted: boolean; wishes: string[]; ready: boolean; viewed: boolean;
+  code: string; name: string; accepted: boolean; wishes: string[]; anyGift: boolean; ready: boolean; viewed: boolean;
   event: { name: string; minPrice: number; maxPrice: number; exchangeDate: string | null; status: "collecting" | "drawn"; joinCode: string | null };
   limits: { minWishes: number; maxWishes: number };
   profile: Profile;
-  target: null | { name: string; wishes: string[]; profile: Profile };
+  target: null | { name: string; wishes: string[]; anyGift: boolean; profile: Profile };
 };
 
 export default function ParticipantPage({ params }: { params: Promise<{ code: string }> }) {
@@ -72,11 +72,11 @@ export default function ParticipantPage({ params }: { params: Promise<{ code: st
     finally { setBusy(false); }
   }
 
-  async function save(e: React.FormEvent) {
-    e.preventDefault();
+  async function save(e: React.FormEvent | null, anyGift = false) {
+    e?.preventDefault();
     setBusy(true); setFormErr("");
     try {
-      await api(`/api/join/${code}/wishes`, { method: "PUT", body: { wishes: draft } });
+      await api(`/api/join/${code}/wishes`, { method: "PUT", body: { wishes: draft, anyGift } });
       setEditing(false);
       await load();
     } catch (e: any) { setFormErr(e.message); }
@@ -179,6 +179,10 @@ export default function ParticipantPage({ params }: { params: Promise<{ code: st
             onChange={(e) => setDraft(draft.map((x, j) => (j === i ? e.target.value : x)))} />
         ))}
       </div>
+      <button type="button" className={`chip ${v.anyGift ? "sel" : ""}`} style={{ marginTop: 10, width: "100%" }} disabled={busy} onClick={() => save(null, true)}>
+        🎁 {tr("Кез келген сыйлық бола береді", "Любой подарок подойдёт")}
+      </button>
+      <div className="small soft" style={{ marginTop: 4 }}>{tr("Басыңыз, сонда тілек жазбасаңыз да болады. Сыйлық берушіге осылай көрінеді.", "Нажмите, и можно не писать желания. Дарящий увидит именно это.")}</div>
       {formErr && <div className="err">{formErr}</div>}
       <div className="row mt">
         {v.ready && <button type="button" className="btn btn-ghost" onClick={() => setEditing(false)}>{tr("Бас тарту", "Отмена")}</button>}
@@ -210,7 +214,8 @@ export default function ParticipantPage({ params }: { params: Promise<{ code: st
         <h2 style={{ margin: 0 }}>{tr("Менің тілектерім", "Мои желания")}</h2>
         <button className="btn btn-ghost btn-sm" onClick={() => startEdit(v.wishes, limits.maxWishes)}>{tr("Өзгерту", "Изменить")}</button>
       </div>
-      <ol className="wish-list">{v.wishes.map((w, i) => <li key={i}>{w}</li>)}</ol>
+      {v.anyGift && <p className="gold" style={{ marginBottom: 0 }}>🎁 {tr("Кез келген сыйлық бола береді", "Любой подарок подойдёт")}</p>}
+      {v.wishes.length > 0 && <ol className="wish-list">{v.wishes.map((w, i) => <li key={i}>{w}</li>)}</ol>}
     </div>
   );
 
@@ -253,9 +258,10 @@ export default function ParticipantPage({ params }: { params: Promise<{ code: st
             {priceLine}
             <div style={{ textAlign: "left", marginTop: 20 }}>
               <h2>{tr(`${v.target.name} не қалайды?`, `Что хочет ${v.target.name}?`)}</h2>
+              {v.target.anyGift && <p className="gold">🎁 {tr(`${v.target.name}: кез келген сыйлық бола береді!`, `${v.target.name}: подойдёт любой подарок!`)}</p>}
               {v.target.wishes.length ? (
                 <ol className="wish-list">{v.target.wishes.map((w, i) => <li key={i}>{w}</li>)}</ol>
-              ) : (
+              ) : v.target.anyGift ? null : (
                 <p className="muted">{tr("Тілектер жазылмаған.", "Желания не указаны.")}</p>
               )}
             </div>

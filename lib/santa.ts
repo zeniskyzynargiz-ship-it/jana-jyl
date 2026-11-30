@@ -1,3 +1,4 @@
+import { chargeOpen } from "./billing";
 import { query, tx } from "./db";
 import { inviteCode, secretToken, normalizeCode } from "./codes";
 import { drawCycle } from "./draw";
@@ -35,6 +36,7 @@ type PRow = {
   code: string;
   device_token: string | null;
   accepted_at: string | null;
+  any_gift?: boolean;
   wishes: string[];
   ready_at: string | null;
   viewed_at: string | null;
@@ -96,7 +98,7 @@ export async function createEvent(ownerId: string, input: {
   maxPrice: unknown;
   exchangeDate?: unknown;
   participants: unknown;
-}) {
+}, isAdmin = false) {
   const name = clean(input.name, 80);
   if (!name) throw new AppError(400, "Кештің атауын жазыңыз");
   const min = parsePrice(input.minPrice);
@@ -108,6 +110,7 @@ export async function createEvent(ownerId: string, input: {
   const exchangeDate = clean(input.exchangeDate, 40) || null;
 
   return tx(async (c) => {
+    await chargeOpen(c, ownerId, "santa", isAdmin);
     const token = secretToken();
     const ev = await c.query(
       "INSERT INTO events (admin_token, name, min_price, max_price, exchange_date, owner_id, join_code) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id",
@@ -335,6 +338,7 @@ export async function participantView(rawCode: string, device: string | null) {
     name: p.name,
     accepted: !!p.device_token && !!p.accepted_at,
     wishes: p.wishes || [],
+    anyGift: !!p.any_gift,
     ready: !!p.ready_at,
     event: {
       name: p.ev_name,
@@ -346,7 +350,7 @@ export async function participantView(rawCode: string, device: string | null) {
     },
     limits: { minWishes: MIN_WISHES, maxWishes: MAX_WISHES },
     profile: profileOf(p),
-    target: null as null | { name: string; wishes: string[]; profile: Profile },
+    target: null as null | { name: string; wishes: string[]; anyGift: boolean; profile: Profile },
     viewed: !!p.viewed_at,
   };
   if (!base.accepted) {
@@ -358,7 +362,7 @@ export async function participantView(rawCode: string, device: string | null) {
       `SELECT r.* FROM assignments a JOIN participants r ON r.id = a.receiver_id WHERE a.giver_id = $1`,
       [p.id]
     );
-    if (t[0]) base.target = { name: t[0].name, wishes: t[0].wishes || [], profile: profileOf(t[0]) };
+    if (t[0]) base.target = { name: t[0].name, wishes: t[0].wishes || [], anyGift: !!t[0].any_gift, profile: profileOf(t[0]) };
   }
   return base;
 }
@@ -372,13 +376,15 @@ export async function acceptInvite(rawCode: string, device: string) {
   return { ok: true };
 }
 
-export async function saveWishes(rawCode: string, device: string | null, wishes: unknown) {
+export async function saveWishes(rawCode: string, device: string | null, wishes: unknown, anyGift?: unknown) {
   const p = await participantForDevice(rawCode, device, { allowUnbound: false });
   const list = (Array.isArray(wishes) ? wishes : []).map((w) => clean(w, 200)).filter(Boolean).slice(0, MAX_WISHES);
-  if (list.length < MIN_WISHES) throw new AppError(400, `Кемінде ${MIN_WISHES} тілек жазыңыз`);
+  const any = anyGift === true;
+  // "any gift is fine" replaces the minimum number of wishes
+  if (!any && list.length < MIN_WISHES) throw new AppError(400, `Кемінде ${MIN_WISHES} тілек жазыңыз`);
   await query(
-    "UPDATE participants SET wishes = $2::jsonb, ready_at = COALESCE(ready_at, now()) WHERE id = $1",
-    [p.id, JSON.stringify(list)]
+    "UPDATE participants SET wishes = $2::jsonb, any_gift = $3, ready_at = COALESCE(ready_at, now()) WHERE id = $1",
+    [p.id, JSON.stringify(list), any]
   );
   return { ok: true };
 }

@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Header from "@/components/Header";
@@ -16,10 +17,16 @@ export default function CreatePage() {
   const [people, setPeople] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [canOpen, setCanOpen] = useState<boolean | null>(null);
 
   useEffect(() => {
-    api<{ user: any }>("/api/auth/me")
-      .then((d) => { if (!d.user) router.replace("/login?mode=register&next=/create"); })
+    api<{ user: any; admin?: boolean }>("/api/auth/me")
+      .then(async (d) => {
+        if (!d.user) { router.replace("/login?mode=register&next=/create"); return; }
+        if (d.admin) { setCanOpen(true); return; }
+        const b = await api<any>("/api/billing");
+        setCanOpen(!!b.plan.unlimitedUntil || b.plan.santaCredits > 0);
+      })
       .catch(() => {});
   }, [router]);
 
@@ -38,6 +45,7 @@ export default function CreatePage() {
       router.push(`/admin/${r.adminToken}?new=1`);
     } catch (e: any) {
       if (e.code === "LOGIN_REQUIRED") return router.replace("/login?next=/create");
+      if (e.code === "NEED_PLAN") setCanOpen(false);
       setErr(e.message);
       setBusy(false);
     }
@@ -48,6 +56,13 @@ export default function CreatePage() {
       <div className="scene dim" />
       <Header />
       <main className="narrow">
+        {canOpen === false && (
+          <div className="card">
+            <h2 style={{ marginTop: 0 }}>🎁 {tr("Құпия Санта ашу: 490 ₸", "Тайный Санта: 490 ₸")}</h2>
+            <p className="soft small">{tr("Тарифке 1 Құпия Санта ашу және барлық жаңа жылдық ойындар кіреді. Достарыңыздың қатысуы тегін. Төлем WhatsApp арқылы кодпен жасалады.", "В тариф входит 1 Тайный Санта и все новогодние игры. Для друзей участие бесплатно. Оплата через WhatsApp по коду.")}</p>
+            <Link href="/pricing" className="btn btn-red"><Icon name="arrow" /> {tr("Тариф алу", "Выбрать тариф")}</Link>
+          </div>
+        )}
         <form className="card" onSubmit={submit}>
           <h1>{tr("Құпия Санта ашу", "Создать Тайного Санту")}</h1>
           <p className="soft" style={{ margin: 0 }}>{tr("Бір минутта дайын болады.", "Готово за минуту.")}</p>

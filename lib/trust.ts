@@ -43,7 +43,7 @@ export async function starsOfMany(c: C, userIds: string[]) {
 export async function rewardTrust(c: C, userId: string) {
   const t = await trustOf(c, userId);
   const r = await c.query(
-    "UPDATE users SET trust_rewarded = $2, jm_credits = jm_credits + ($2 - trust_rewarded) WHERE id = $1 AND trust_rewarded < $2 RETURNING id",
+    "UPDATE users SET trust_rewarded = $2, santa_credits = santa_credits + ($2 - trust_rewarded) WHERE id = $1 AND trust_rewarded < $2 RETURNING id",
     [userId, t.stars]
   );
   if (r.rowCount) await notify(c, [userId], "trust_up", null, "★".repeat(t.stars));

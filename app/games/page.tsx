@@ -43,11 +43,11 @@ export default function GamesHome() {
             {canOpen ? (
               <button className="btn btn-red" disabled={busy} onClick={create}>{busy ? <span className="spin" /> : <Icon name="plus" />} {tr("Бөлме ашу", "Открыть комнату")}</button>
             ) : (
-              <Link href="/pricing" className="btn btn-red"><Icon name="sparkles" /> {tr("Ойындар пакеті: 990 ₸", "Пакет игр: 990 ₸")}</Link>
+              <Link href="/pricing" className="btn btn-red"><Icon name="sparkles" /> {tr("Тариф алу: 490 ₸-ден", "Тариф: от 490 ₸")}</Link>
             )}
           </div>
-          {d?.access && !d.access.games && d.access.freeLeft && <p className="small gold" style={{ marginBottom: 0 }}>🎁 {tr("Бірінші бөлме тегін. Кейін ойындар пакеті керек (990 ₸ не «Шексіз» тарифінде).", "Первая комната бесплатно. Дальше нужен пакет игр (990 ₸ или в тарифе «Безлимит»).")}</p>}
-          {d?.access && !canOpen && <p className="small soft" style={{ marginBottom: 0 }}>{tr("Тегін бөлме қолданылды. Пакет алған соң шексіз бөлме аша аласыз.", "Бесплатная комната использована. С пакетом можно открывать сколько угодно комнат.")}</p>}
+          {d?.access && !d.access.games && d.access.freeLeft && <p className="small gold" style={{ marginBottom: 0 }}>🎁 {tr("Бірінші бөлме тегін. Кейін ойындар кез келген тарифпен ашылады (490 ₸-ден).", "Первая комната бесплатно. Дальше игры открываются любым тарифом (от 490 ₸).")}</p>}
+          {d?.access && !canOpen && <p className="small soft" style={{ marginBottom: 0 }}>{tr("Тегін бөлме қолданылды. Кез келген тарифпен шексіз бөлме аша аласыз.", "Бесплатная комната использована. С любым тарифом можно открывать сколько угодно комнат.")}</p>}
           {err && <div className="err">{err}</div>}
         </div>
 

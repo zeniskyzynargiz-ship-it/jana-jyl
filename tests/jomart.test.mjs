@@ -144,7 +144,7 @@ test("jomart: approve, cap, draw without self-pairs, send/confirm, dispute, pena
     const tb = (await people[0].u("/api/billing")).data;
     assert.equal(tb.trust.stars, 1);
     assert.equal(tb.trust.points, 10);
-    assert.equal(tb.plan.credits, 1);
+    assert.equal(tb.plan.santaCredits, 1, "a new star gives a free Secret Santa");
     assert.ok((await people[0].u("/api/notifications/count")).data.unread >= 1);
     const after = (await people[0].u(`/api/jomart/${C}`)).data;
     assert.ok(after.give.confirmedAt);
@@ -180,16 +180,10 @@ test("jomart: approve, cap, draw without self-pairs, send/confirm, dispute, pena
     assert.equal((await fresh(`/api/jomart/${C2}/join`, "POST", { name: "Жаңа", phone: phone(), card: bad.info.card })).status, 403, "same card");
     const fresh2 = await user("Жаңа2");
     assert.equal((await fresh2(`/api/jomart/${C2}/join`, "POST", { name: "Жаңа2", phone: bad.info.phone, card: card() })).status, 403, "same phone");
-    // honest members can join again, but the free entry is used up: a bought one is needed
+    // honest members join again for free; leaving before the draw is allowed
     const again = { ...people[3].info, card: card(), phone: phone() };
-    const r402 = await people[3].u(`/api/jomart/${C2}/join`, "POST", again);
-    assert.equal(r402.status, 402);
-    assert.equal(r402.data.code, "NEED_PLAN");
-    await db.query("UPDATE users SET jm_credits = 1 WHERE email = (SELECT email FROM users u JOIN jm_members m ON m.user_id = u.id JOIN jm_events e ON e.id = m.event_id WHERE e.code = $1 AND m.name = 'U3')", [C]);
-    assert.equal((await people[3].u(`/api/jomart/${C2}/join`, "POST", again)).status, 200);
-    // leaving before the draw gives the entry back
+    assert.equal((await people[3].u(`/api/jomart/${C2}/join`, "POST", again)).status, 200, "joining is free");
     assert.equal((await people[3].u(`/api/jomart/${C2}/leave`, "POST", {})).status, 200);
-    assert.equal((await people[3].u(`/api/jomart/${C2}`)).data.plan.credits, 1);
     // the non-payer lost stars and got a notice
     assert.ok((await bad.u("/api/notifications")).data.notifications.some((n) => n.kind === "jm_banned"));
   } finally {
@@ -216,6 +210,13 @@ test("jomart: only trusted users open, deadline limits, all confirmed closes ear
     assert.equal((await org("/api/jomart", "POST", body(24, 24 + 50))).status, 400, "pay window at most 2 days");
     assert.equal((await org("/api/jomart", "POST", body(24, 25))).status, 400, "pay window at least 3 hours");
     assert.equal((await org("/api/jomart", "POST", body(72, 72 + 48))).status, 200, "3 days + 2 days is fine");
+    // organizer's own entry fee needs their WhatsApp
+    assert.equal((await org("/api/jomart", "POST", { ...body(1, 4), entryFee: 500 })).status, 400);
+    const paidEv = await org("/api/jomart", "POST", { ...body(1, 4), entryFee: 500, entryWhatsapp: "8 777 123 45 67" });
+    assert.equal(paidEv.status, 200);
+    const pv = (await newbie(`/api/jomart/${paidEv.data.code}`)).data.event;
+    assert.equal(pv.entryFee, 500);
+    assert.equal(pv.entryWhatsapp, "77771234567");
     const before = (await org("/api/jomart")).data.trust.points;
     const cr = await org("/api/jomart", "POST", body(1, 4));
     assert.equal(cr.status, 200);

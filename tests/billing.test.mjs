@@ -43,37 +43,56 @@ test("tariffs: order code, admin activation, expiry, admin-only panel", { skip: 
     assert.equal((await u("/api/billing")).status, 401);
     await u("/api/auth/register", "POST", { email: `b_${Math.random().toString(36).slice(2, 8)}@test.kz`, password: "secret1", password2: "secret1", name: "Клиент" });
     const start = (await u("/api/billing")).data.plan;
-    assert.deepEqual([start.credits, start.freeUsed, start.games, start.unlimitedUntil], [0, false, false, null]);
+    assert.deepEqual([start.santaCredits, start.jomartCredits, start.games, start.unlimitedUntil], [0, 0, false, null]);
     assert.equal((await u("/api/auth/me")).data.admin, false);
     assert.equal((await u("/api/panel")).status, 403);
     assert.equal((await u("/api/panel/activate", "POST", { code: "123456" })).status, 403);
+    assert.equal((await u("/api/panel/order?code=123456")).status, 403);
+    // opening a Secret Santa is paid now
+    const ev = () => u("/api/events", "POST", { name: "Отбасы", minPrice: 1000, maxPrice: 2000, participants: ["A", "B", "C"] });
+    const no = await ev();
+    assert.equal(no.status, 402);
+    assert.equal(no.data.code, "NEED_PLAN");
 
     assert.equal((await u("/api/billing", "POST", { product: "nope" })).status, 400);
-    const o = (await u("/api/billing", "POST", { product: "join3" })).data;
+    assert.equal((await u("/api/billing", "POST", { product: "join3" })).status, 400, "retired tariffs cannot be bought");
+    const o = (await u("/api/billing", "POST", { product: "santa" })).data;
     assert.match(o.code, /^\d{6}$/);
-    assert.equal(o.amount, 700);
-    assert.equal((await u("/api/billing", "POST", { product: "join3" })).data.code, o.code, "same open order is reused");
+    assert.equal(o.amount, 490);
+    assert.ok(new Date(o.expiresAt) > new Date(Date.now() + 71 * 3600_000), "codes live 72 hours");
+    assert.equal((await u("/api/billing", "POST", { product: "santa" })).data.code, o.code, "same open order is reused");
 
     const panel = (await boss("/api/panel")).data;
     assert.ok(panel.pending.some((p) => p.code === o.code));
     assert.ok(panel.stats.users >= 2);
+    // typing the code finds the order and its owner
+    const look = await boss(`/api/panel/order?code=${o.code}`);
+    assert.equal(look.status, 200);
+    assert.equal(look.data.product, "santa");
+    assert.equal(look.data.status, "pending");
+    assert.equal(look.data.name, "Клиент");
 
     assert.equal((await boss("/api/panel/activate", "POST", { code: "12345" })).status, 400);
     const act = await boss("/api/panel/activate", "POST", { code: o.code });
     assert.equal(act.status, 200);
-    assert.equal(act.data.product, "join3");
+    assert.equal(act.data.product, "santa");
     assert.equal((await boss("/api/panel/activate", "POST", { code: o.code })).status, 404, "a code works once");
-    assert.equal((await u("/api/billing")).data.plan.credits, 3);
+    assert.equal((await boss(`/api/panel/order?code=${o.code}`)).data.status, "paid");
+    const paid = (await u("/api/billing")).data.plan;
+    assert.equal(paid.santaCredits, 1);
+    assert.equal(paid.games, true, "games come with every tariff");
+    assert.equal((await ev()).status, 200);
+    assert.equal((await ev()).status, 402, "one opening per 490 ₸");
 
     const big = (await u("/api/billing", "POST", { product: "unlimited" })).data;
     assert.equal(big.amount, 2490);
     assert.equal((await boss("/api/panel/activate", "POST", { code: big.code })).status, 200);
     const after = (await u("/api/billing")).data.plan;
     assert.ok(new Date(after.unlimitedUntil) > new Date(Date.now() + 300 * 86400_000));
-    assert.equal(after.games, true);
+    assert.equal((await ev()).status, 200, "unlimited opens without credits");
 
-    // codes expire after 4 hours
-    const g = (await u("/api/billing", "POST", { product: "games" })).data;
+    // codes expire
+    const g = (await u("/api/billing", "POST", { product: "jomart" })).data;
     assert.equal(g.amount, 990);
     await db.query("UPDATE orders SET expires_at = now() - interval '1 minute' WHERE id = $1", [g.id]);
     assert.equal((await boss("/api/panel/activate", "POST", { code: g.code })).status, 400);

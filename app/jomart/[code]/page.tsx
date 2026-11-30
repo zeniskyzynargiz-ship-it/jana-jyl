@@ -17,10 +17,11 @@ type PairState = {
 };
 type Row = { id: string; name: string; threads: string | null; phone: string; last4: string; done: number; stars: number; bans: number };
 type View = {
-  plan: { credits: number; unlimitedUntil: string | null; games: boolean; freeUsed: boolean } | null;
+  plan: { credits: number; unlimitedUntil: string | null; games: boolean; freeUsed: boolean } | null; // unused since joining is free
   event: {
     code: string; title: string; about: string; minAmount: number; maxAmount: number; maxPeople: number; joinUntil: string;
     payUntil: string; status: string; listed: boolean; approved: number; pending: number; isOwner: boolean;
+    entryFee: number; entryWhatsapp: string | null;
   };
   me: { status: string; name: string; threads: string | null; last4: string } | null;
   banned: string | null;
@@ -206,15 +207,12 @@ export default function JomartPage({ params }: { params: Promise<{ code: string 
               <span className="small">{tr(`Ережемен келісемін: ${fmtWhen(e.payUntil, lang)} дейін ${tenge(e.minAmount)} – ${tenge(e.maxAmount)} аралығында аудармасам, 90 күнге бұғатталамын. Сома осы аралықта болса, алушы «аз жібердің» деп шағымдана алмайды.`,
                                           `Согласен с правилами: если до ${fmtWhen(e.payUntil, lang)} не переведу сумму от ${tenge(e.minAmount)} до ${tenge(e.maxAmount)}, меня заблокируют на 90 дней. Если сумма в этих пределах, получатель не может жаловаться, что мало.`)}</span>
             </label>
-            {v.plan && (
+            {e.entryFee > 0 ? (
               <div className="note">
-                {v.plan.unlimitedUntil ? tr("Сізде шексіз тариф бар ✓", "У вас безлимитный тариф ✓")
-                  : !v.plan.freeUsed ? tr("Бұл сіздің тегін қосылуыңыз 🎁", "Это ваше бесплатное участие 🎁")
-                  : v.plan.credits > 0 ? tr(`Қалған қосылу: ${v.plan.credits}. Біреуі қолданылады.`, `Осталось участий: ${v.plan.credits}. Будет использовано одно.`)
-                  : <>{tr("Тегін қосылу қолданылған. Қосылу үшін тариф керек: 300 ₸-ден бастап.", "Бесплатное участие уже использовано. Для участия нужен тариф: от 300 ₸.")} <Link href="/pricing">{tr("Тарифтер →", "Тарифы →")}</Link></>}
-                <div className="small soft" style={{ marginTop: 4 }}>{tr("Ұйымдастырушы бас тартса не өзіңіз шықсаңыз, қосылу қайтарылады.", "Если организатор отклонит или вы выйдете сами, участие вернётся.")}</div>
+                {tr(`Бұл Сантаның тіркелу ақысы: ${tenge(e.entryFee)}. Өтініш жібергеннен кейін ұйымдастырушыға WhatsApp арқылы жазып, ақыны оған төлейсіз. Ол төлемді көрген соң қабылдайды.`,
+                    `Взнос за участие: ${tenge(e.entryFee)}. После заявки напишите организатору в WhatsApp и оплатите ему. Он одобрит после оплаты.`)}
               </div>
-            )}
+            ) : <div className="note">{tr("Қатысу тегін 🎁", "Участие бесплатное 🎁")}</div>}
             {err && <div className="err">{err}{needPlan && <> <Link href="/pricing">{tr("Тарифтер →", "Тарифы →")}</Link></>}</div>}
             <button className="btn btn-red btn-block mt" disabled={busy || !agree || card.replace(/\D/g, "").length !== 16}>
               {busy ? <span className="spin" /> : <Icon name="arrow" />} {tr("Өтініш жіберу", "Отправить заявку")}
@@ -226,7 +224,13 @@ export default function JomartPage({ params }: { params: Promise<{ code: string 
       {v.me && v.me.status !== "left" && e.status === "open" && (
         <div className="card">
           {v.me.status === "pending" && <><h2 style={{ marginTop: 0 }}>⏳ {tr("Өтінішіңіз қаралып жатыр", "Ваша заявка на рассмотрении")}</h2>
-            <p className="soft small">{tr("Ұйымдастырушы қабылдағанда, осы бетте көрінеді.", "Когда организатор одобрит, это появится на этой странице.")}</p></>}
+            <p className="soft small">{tr("Ұйымдастырушы қабылдағанда, осы бетте көрінеді.", "Когда организатор одобрит, это появится на этой странице.")}</p>
+            {e.entryFee > 0 && e.entryWhatsapp && (
+              <a className="btn btn-red btn-block" target="_blank" rel="noopener noreferrer"
+                href={`https://wa.me/${e.entryWhatsapp}?text=${encodeURIComponent(tr(`Сәлеметсіз бе! «${e.title}» Жомарт Сантасына өтініш жібердім. Атым: ${v.me.name}. Тіркелу ақысын (${tenge(e.entryFee)}) қалай төлеймін?`, `Здравствуйте! Я подал(а) заявку в Щедрого Санту «${e.title}». Имя: ${v.me.name}. Как оплатить взнос (${tenge(e.entryFee)})?`))}`}>
+                💬 {tr(`Ұйымдастырушыға жазу (${tenge(e.entryFee)})`, `Написать организатору (${tenge(e.entryFee)})`)}
+              </a>
+            )}</>}
           {v.me.status === "approved" && <><h2 style={{ marginTop: 0 }}>✅ {tr("Сіз қатысушысыз!", "Вы участник!")}</h2>
             <p className="soft small">{tr(`Жеребе ${fmtWhen(e.joinUntil, lang)} өзі тартылады. Сосын осы бетке кіріп, кімге аударатыныңызды көресіз.`,
                                           `Жеребьёвка пройдёт ${fmtWhen(e.joinUntil, lang)} автоматически. Затем зайдите на эту страницу и увидите, кому переводить.`)}</p></>}

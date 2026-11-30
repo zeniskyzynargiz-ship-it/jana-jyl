@@ -26,13 +26,16 @@ export default function NewJomart() {
   const [listed, setListed] = useState(true);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const [gate, setGate] = useState<{ stars: number; need: number; admin: boolean } | null>(null);
+  const [gate, setGate] = useState<{ stars: number; need: number; admin: boolean; paid: boolean } | null>(null);
+  const [feeOn, setFeeOn] = useState(false);
+  const [fee, setFee] = useState("");
+  const [wa, setWa] = useState("");
 
   useEffect(() => {
     fetch("/api/auth/me", { cache: "no-store" }).then((r) => r.json()).then(async (d) => {
       if (!d.user) { router.replace("/login?next=/jomart/new"); return; }
-      const l = await api<any>("/api/jomart");
-      setGate({ stars: l.trust?.stars ?? 0, need: l.createStars, admin: !!d.admin });
+      const [l, b] = await Promise.all([api<any>("/api/jomart"), api<any>("/api/billing")]);
+      setGate({ stars: l.trust?.stars ?? 0, need: l.createStars, admin: !!d.admin, paid: !!b.plan.unlimitedUntil || b.plan.jomartCredits > 0 });
     }).catch(() => {});
   }, [router]);
 
@@ -49,6 +52,7 @@ export default function NewJomart() {
         method: "POST",
         body: {
           title, about, minAmount: min, maxAmount: max, maxPeople: Number(maxPeople), listed,
+          entryFee: feeOn ? fee : 0, entryWhatsapp: feeOn ? wa : "",
           joinUntil: new Date(start + joinH * 3600_000).toISOString(), payUntil: new Date(start + (joinH + payH) * 3600_000).toISOString(),
         },
       });
@@ -58,17 +62,26 @@ export default function NewJomart() {
 
   const shell = (inner: React.ReactNode) => (<><div className="scene dim" /><Header /><main className="narrow" style={{ maxWidth: 560 }}>{inner}</main></>);
   if (!gate) return shell(<div className="card center"><span className="spin" /></div>);
-  if (!gate.admin && gate.stars < gate.need)
+  const starsOk = gate.stars >= gate.need;
+  if (!gate.admin && (!starsOk || !gate.paid))
     return shell(
       <div className="card center">
-        <div style={{ fontSize: 40 }}>⭐</div>
-        <h1 style={{ marginTop: 4 }}>{tr("Жұлдыз жинаңыз", "Соберите звёзды")}</h1>
-        <p><Stars n={gate.stars} size={28} /></p>
-        <p className="soft">
-          {tr(`Жомарт Сантаны тек сенімді адамдар ашады: кемінде ${gate.need} жұлдыз керек. Ашық Санталарға қатысып, уақытында аударыңыз. Әр адал аударым +10 ұпай береді.`,
-              `Щедрого Санту открывают только надёжные участники: нужно минимум ${gate.need} звезды. Участвуйте в открытых Сантах и переводите вовремя. Каждый честный перевод даёт +10 очков.`)}
-        </p>
-        <Link href="/jomart" className="btn btn-red"><Icon name="arrow" /> {tr("Ашық Санталар", "Открытые Санты")}</Link>
+        <div style={{ fontSize: 40 }}>💸</div>
+        <h1 style={{ marginTop: 4 }}>{tr("Жомарт Санта ашу үшін", "Чтобы открыть Щедрого Санту")}</h1>
+        <div className="jm-facts" style={{ textAlign: "left" }}>
+          <div><span>{tr(`Кемінде ${gate.need} жұлдыз`, `Минимум ${gate.need} звезды`)}</span><b>{starsOk ? "✅" : <Stars n={gate.stars} size={18} />}</b></div>
+          <div><span>{tr("Тариф 990 ₸ не 2490 ₸", "Тариф 990 ₸ или 2490 ₸")}</span><b>{gate.paid ? "✅" : "—"}</b></div>
+        </div>
+        {!starsOk && (
+          <p className="soft small">
+            {tr("Жұлдыз жинау үшін ашық Санталарға қатысып, уақытында аударыңыз. Әр адал аударым +10 ұпай береді.",
+                "Чтобы собрать звёзды, участвуйте в открытых Сантах и переводите вовремя. Каждый честный перевод даёт +10 очков.")}
+          </p>
+        )}
+        <div className="actions" style={{ justifyContent: "center", flexWrap: "wrap" }}>
+          {!gate.paid && <Link href="/pricing" className="btn btn-red"><Icon name="arrow" /> {tr("Тариф алу", "Выбрать тариф")}</Link>}
+          {!starsOk && <Link href="/jomart" className="btn btn-ghost">{tr("Ашық Санталар", "Открытые Санты")}</Link>}
+        </div>
       </div>
     );
 
@@ -118,6 +131,24 @@ export default function NewJomart() {
         💸 {tr("Аудару мерзімі", "Перевести до")}: <b>{fmtWhen(payAt, lang)}</b>
         <div className="small soft" style={{ marginTop: 4 }}>{tr("Бәрі ертерек аударып, растаса, Санта сол сәтте жабылады. Аудармағандар 90 күнге бұғатталады.", "Если все переведут и подтвердят раньше, Санта закроется сразу. Кто не переведёт, будет заблокирован на 90 дней.")}</div>
       </div>
+
+      <label style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 14 }}>
+        <input type="checkbox" checked={feeOn} onChange={(e) => setFeeOn(e.target.checked)} />
+        {tr("Тіркелу ақылы болсын (ақшаны өзіңізге аударады)", "Платная регистрация (деньги переводят вам)")}
+      </label>
+      {feeOn && (
+        <div className="row">
+          <div>
+            <label className="f" htmlFor="fee">{tr("Тіркелу ақысы, ₸", "Взнос, ₸")}</label>
+            <input id="fee" className="input" inputMode="numeric" value={fee} onChange={(e) => setFee(e.target.value.replace(/\D/g, ""))} placeholder="500" />
+          </div>
+          <div>
+            <label className="f" htmlFor="wa">{tr("Сіздің WhatsApp", "Ваш WhatsApp")}</label>
+            <input id="wa" className="input" inputMode="tel" value={wa} onChange={(e) => setWa(e.target.value)} placeholder="+7 7__ ___ __ __" />
+          </div>
+        </div>
+      )}
+      {feeOn && <p className="soft small">{tr("Қатысушылар өтініш жібергенде WhatsApp-қа жазып, ақыны сізге төлейді. Сіз төлем келген соң ғана қабылдайсыз. Сайт бұл ақшаға жауап бермейді.", "Участники пишут вам в WhatsApp и платят взнос вам. Вы одобряете заявку после оплаты. Сайт за эти деньги не отвечает.")}</p>}
 
       <label style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 14 }}>
         <input type="checkbox" checked={listed} onChange={(e) => setListed(e.target.checked)} />
