@@ -46,8 +46,8 @@ export default function Room({ params }: { params: Promise<{ code: string }> }) 
 
   const act = async (a: Record<string, unknown>) => {
     setBusy(true); setErr("");
-    try { take(await api<Data>(`/api/games/${code}`, { method: "POST", body: a })); }
-    catch (e: any) { setErr(e.message); }
+    try { take(await api<Data>(`/api/games/${code}`, { method: "POST", body: a })); return true; }
+    catch (e: any) { setErr(e.message); return false; }
     finally { setBusy(false); }
   };
   async function join(e: React.FormEvent) {

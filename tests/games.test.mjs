@@ -107,28 +107,44 @@ test("games: room, join, secrets, mafia/spy/explain/quiz/truth", async () => {
   await ps[ei](R, "POST", { type: "got" });
   await ps[ei](R, "POST", { type: "got" });
   await ps[ei](R, "POST", { type: "skip" });
-  assert.equal((await ps[ei](R, "POST", { type: "finish" })).status, 400, "turn not over yet");
+  if (ei !== 0) assert.equal((await ps[ei](R, "POST", { type: "finish" })).status, 400, "turn not over yet");
   const f = await host(R, "POST", { type: "finish" });
   assert.equal(f.data.view.scores[f.data.view.turn === "A" ? "B" : "A"], 2);
 
-  // ---- Викторина ----
+  // ---- Викторина: friends write the questions ----
   await host(R, "POST", { type: "start", game: "quiz" });
-  const q0 = (await ps[1](R, "POST", { type: "answer", answer: 0 })).data.view;
-  assert.ok(q0.mine);
-  assert.equal((await ps[1](R, "POST", { type: "answer", answer: 1 })).status, 400, "one answer per question");
-  for (let i = 0; i < ps.length; i++) if (i !== 1) await ps[i](R, "POST", { type: "answer", answer: 0 });
-  const rv = (await host(R)).data.view;
-  assert.equal(rv.phase, "reveal", "everyone answered: reveal");
-  assert.equal(rv.counts[0], ps.length);
-  assert.ok(rv.right !== null);
+  assert.equal((await host(R, "POST", { type: "go" })).status, 400, "no questions yet");
+  assert.equal((await ps[1](R, "POST", { type: "add", q: "Q?", o: ["a"], a: 0 })).status, 400, "two options needed");
+  assert.equal((await ps[1](R, "POST", { type: "add", q: "Менің атым?", o: ["Асан", "Үсен"], a: 1 })).status, 200);
+  const b2 = (await ps[2](R)).data.view;
+  assert.equal(b2.total, 1);
+  assert.equal(b2.mine.length, 0, "others' questions are hidden");
+  assert.equal((await ps[1](R, "POST", { type: "go" })).status, 400, "only host starts");
+  let qv = (await host(R, "POST", { type: "go" })).data.view;
+  assert.equal(qv.phase, "q");
+  assert.equal(qv.right, null, "answer hidden");
+  assert.equal((await ps[1](R, "POST", { type: "answer", answer: 1 })).status, 400, "author does not answer");
+  for (let i = 0; i < ps.length; i++) if (i !== 1) await ps[i](R, "POST", { type: "answer", answer: i === 2 ? 0 : 1 });
+  qv = (await host(R)).data.view;
+  assert.equal(qv.phase, "reveal", "everyone else answered: reveal");
+  assert.equal(qv.right, 1);
+  assert.equal(Object.values(qv.scores).reduce((x, y) => x + y, 0), ps.length - 2);
+  assert.equal((await host(R, "POST", { type: "next" })).data.view.phase, "end");
 
-  // ---- Шындық не тапсырма ----
+  // ---- Шындық не тапсырма: site keeps the turn, friends ask ----
   await host(R, "POST", { type: "start", game: "truth" });
   let tv = (await host(R)).data;
-  const cur = ps[tv.players.findIndex((p) => p.id === tv.view.current)];
-  await cur(R, "POST", { type: "choose", kind: "d" });
-  tv = (await cur(R, "POST", { type: "done", ok: true })).data;
-  assert.equal(Object.values(tv.view.scores)[0], 2);
+  const first = tv.view.current;
+  const cur = ps[tv.players.findIndex((p) => p.id === first)];
+  const other = ps[tv.players.findIndex((p) => p.id !== first)];
+  assert.equal((await other(R, "POST", { type: "choose", kind: "d" })).status, first === tv.players[0].id ? 400 : 200);
+  tv = (await host(R)).data;
+  if (tv.view.phase === "choose") tv = (await cur(R, "POST", { type: "choose", kind: "d" })).data;
+  assert.equal(tv.view.kind, "d");
+  assert.ok(tv.view.asker && tv.view.asker !== first, "someone else asks " + JSON.stringify({ v: tv.view, first }));
+  tv = (await cur(R, "POST", { type: "done" })).data;
+  assert.equal(tv.view.phase, "choose");
+  assert.notEqual(tv.view.current, first, "next player's turn");
 
   // back to the lobby
   const st = await host(R, "POST", { type: "stop" });

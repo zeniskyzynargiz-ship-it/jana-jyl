@@ -3,7 +3,7 @@ export type GP = {
   players: { id: string; name: string }[];
   me: { id: string; name: string };
   host: boolean;
-  act: (a: Record<string, unknown>) => Promise<void>;
+  act: (a: Record<string, unknown>) => Promise<boolean>;
   busy: boolean;
   tr: (kk: string, ru: string) => string;
   lang: "kk" | "ru";

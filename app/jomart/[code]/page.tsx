@@ -199,8 +199,8 @@ export default function JomartPage({ params }: { params: Promise<{ code: string 
             <label className="f" htmlFor="jc">{tr("Карта нөмірі (16 сан)", "Номер карты (16 цифр)")}</label>
             <input id="jc" className="input" required inputMode="numeric" autoComplete="off" value={card} onChange={(x) => setCard(fmtCardInput(x.target.value))} placeholder="0000 0000 0000 0000" />
             <p className="soft small">
-              {tr("Карта нөміріңізді тек сізге аударатын бір адам ғана көреді. Ұйымдастырушы соңғы 4 санын ғана көреді. Санта біткен соң нөмір өшіріледі. CVV, мерзім, код ешқашан сұралмайды!",
-                  "Номер карты увидит только один человек, который переводит вам. Организатор видит лишь последние 4 цифры. После Санты номер удаляется. CVV, срок действия и коды никогда не запрашиваются!")}
+              {tr("Картаңызды тек сізге аударатын адам көреді. CVV мен SMS кодты ешқашан сұрамаймыз!",
+                  "Карту видит только тот, кто переводит вам. CVV и SMS-коды мы никогда не спрашиваем!")}
             </p>
             <label style={{ display: "flex", gap: 10, alignItems: "flex-start", marginTop: 10 }}>
               <input type="checkbox" checked={agree} onChange={(x) => setAgree(x.target.checked)} style={{ marginTop: 4 }} />

@@ -2,7 +2,7 @@
 // the room code (lib/games/rooms.ts) stores the state and calls act()/view() under a row lock.
 import { randomInt } from "crypto";
 import { AppError } from "../santa";
-import { DARES, PLACES, QUIZ, TRUTHS, WORDS } from "./content";
+import { PLACES, WORDS } from "./content";
 
 export type Player = { id: string; name: string };
 export type Ctx = { me: string | null; host: boolean; players: Player[]; now: number };
@@ -222,70 +222,108 @@ const explain: Game<Explain> = {
 };
 
 // ---------------- Викторина ----------------
-type QuizS = { qs: number[]; i: number; phase: "q" | "reveal" | "end"; endsAt: number; startedAt: number; answers: Record<string, { a: number; pts: number }>; scores: Record<string, number>; in: string[] };
-const Q_SEC = 20;
-const reveal = (s: QuizS): QuizS => ({ ...s, phase: "reveal" });
+// Players write the questions themselves; nobody answers their own question. One point per right answer.
+type QQ = { by: string; q: string; o: string[]; a: number };
+type QuizS = { phase: "build" | "q" | "reveal" | "end"; qs: QQ[]; i: number; endsAt: number; answers: Record<string, number>; scores: Record<string, number>; in: string[] };
+const Q_SEC = 20, Q_MAX = 40, Q_PER = 10;
+const txt = (v: unknown, n: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+const voters = (s: QuizS) => s.in.filter((p) => p !== s.qs[s.i]?.by);
+const reveal = (s: QuizS): QuizS => {
+  const q = s.qs[s.i];
+  const scores = { ...s.scores };
+  for (const [p, a] of Object.entries(s.answers)) if (a === q.a) scores[p] = (scores[p] ?? 0) + 1;
+  return { ...s, phase: "reveal", scores };
+};
+const askAt = (s: QuizS, i: number, now: number): QuizS => ({ ...s, phase: "q", i, endsAt: now + Q_SEC * 1000, answers: {} });
 const quiz: Game<QuizS> = {
   key: "quiz", min: 2,
-  start(players, now) {
-    return { qs: shuffle([...QUIZ.keys()]).slice(0, 10), i: 0, phase: "q", startedAt: now, endsAt: now + Q_SEC * 1000, answers: {}, scores: {}, in: players.map((p) => p.id) };
-  },
+  start(players) { return { phase: "build", qs: [], i: 0, endsAt: 0, answers: {}, scores: {}, in: players.map((p) => p.id) }; },
   act(s, c, a) {
+    const me = c.me!;
+    if (a.type === "add") {
+      need(s.phase === "build", "Ойын басталып кетті");
+      need(s.qs.length < Q_MAX, `Ең көбі ${Q_MAX} сұрақ`);
+      need(s.qs.filter((q) => q.by === me).length < Q_PER, `Бір адам ең көбі ${Q_PER} сұрақ жаза алады`);
+      const q = txt(a.q, 200);
+      const o = (Array.isArray(a.o) ? a.o : []).map((x: unknown) => txt(x, 80)).filter(Boolean).slice(0, 4);
+      need(q, "Сұрақты жазыңыз");
+      need(o.length >= 2, "Кемінде 2 жауап нұсқасын жазыңыз");
+      const right = Math.round(Number(a.a));
+      need(right >= 0 && right < o.length, "Дұрыс жауапты белгілеңіз");
+      return { ...s, qs: [...s.qs, { by: me, q, o, a: right }] };
+    }
+    if (a.type === "del") {
+      need(s.phase === "build");
+      const i = Math.round(Number(a.i));
+      need(s.qs[i] && (s.qs[i].by === me || c.host), "Тек өз сұрағыңызды өшіре аласыз");
+      return { ...s, qs: s.qs.filter((_, k) => k !== i) };
+    }
+    if (a.type === "go" && c.host) {
+      need(s.phase === "build");
+      need(s.qs.length > 0, "Алдымен кемінде бір сұрақ жазыңыз");
+      return askAt({ ...s, qs: shuffle(s.qs), in: c.players.map((p) => p.id), scores: {} }, 0, c.now);
+    }
     if (a.type === "next" && c.host) {
       if (s.phase === "q") return reveal(s);
       need(s.phase === "reveal");
-      if (s.i + 1 >= s.qs.length) return { ...s, phase: "end" };
-      return { ...s, i: s.i + 1, phase: "q", startedAt: c.now, endsAt: c.now + Q_SEC * 1000, answers: {} };
+      return s.i + 1 >= s.qs.length ? { ...s, phase: "end" } : askAt(s, s.i + 1, c.now);
     }
     if (a.type === "answer") {
-      const me = c.me!;
-      need(s.in.includes(me), "Келесі ойынды күтіңіз");
       need(s.phase === "q" && c.now <= s.endsAt + 1000, "Уақыт бітті");
-      need(!s.answers[me], "Сіз жауап бердіңіз");
+      need(s.in.includes(me), "Келесі ойынды күтіңіз");
+      need(s.qs[s.i].by !== me, "Бұл сіздің сұрағыңыз");
+      need(s.answers[me] === undefined, "Сіз жауап бердіңіз");
       const ans = Math.round(Number(a.answer));
-      need(ans >= 0 && ans < 4, "Жауапты таңдаңыз");
-      const right = QUIZ[s.qs[s.i]].a === ans;
-      const left = Math.max(0, s.endsAt - c.now) / (Q_SEC * 1000);
-      const pts = right ? 100 + Math.round(50 * left) : 0;
-      const n = { ...s, answers: { ...s.answers, [me]: { a: ans, pts } }, scores: { ...s.scores, [me]: (s.scores[me] ?? 0) + pts } };
-      return s.in.every((p) => n.answers[p]) ? reveal(n) : n;
+      need(ans >= 0 && ans < s.qs[s.i].o.length, "Жауапты таңдаңыз");
+      const n = { ...s, answers: { ...s.answers, [me]: ans } };
+      return voters(n).every((p) => n.answers[p] !== undefined) ? reveal(n) : n;
     }
     return bad("Белгісіз әрекет");
   },
   view(s, c) {
     const me = c.me ?? "";
+    if (s.phase === "build") {
+      const count: Record<string, number> = {};
+      for (const q of s.qs) count[q.by] = (count[q.by] ?? 0) + 1;
+      return { phase: "build", total: s.qs.length, count, mine: s.qs.map((q, i) => ({ ...q, i })).filter((q) => q.by === me).map(({ i, q, o, a }) => ({ i, q, o, a })), max: Q_PER };
+    }
     const q = s.phase === "end" ? null : s.qs[s.i];
     const show = s.phase !== "q";
-    const counts = [0, 0, 0, 0];
-    if (show) for (const v of Object.values(s.answers)) counts[v.a]++;
-    return { phase: s.phase, n: s.i + 1, total: s.qs.length, q, endsAt: s.endsAt, mine: s.answers[me] ?? null, answered: Object.keys(s.answers).length,
-      playing: s.in.includes(me), in: s.in, right: show && q !== null ? QUIZ[q].a : null, counts: show ? counts : null, scores: s.scores };
+    const counts = q ? q.o.map(() => 0) : [];
+    if (show) for (const v of Object.values(s.answers)) counts[v]++;
+    return { phase: s.phase, n: s.i + 1, total: s.qs.length, endsAt: s.endsAt, in: s.in, scores: s.scores,
+      q: q ? { q: q.q, o: q.o, by: q.by } : null, mine: s.answers[me] ?? null, answered: Object.keys(s.answers).length, voters: q ? voters(s).length : 0,
+      right: show && q ? q.a : null, counts: show ? counts : null };
   },
 };
 
 // ---------------- Шындық не тапсырма ----------------
-type Td = { order: string[]; turn: number; phase: "choose" | "card"; kind: "t" | "d" | null; card: number | null; usedT: number[]; usedD: number[]; scores: Record<string, number>; log: { p: string; kind: "t" | "d"; ok: boolean }[] };
+// The site only keeps the turn: the player picks «Шындық» or «Тапсырма», and the others come up with the question.
+type Td = { order: string[]; turn: number; phase: "choose" | "ask"; kind: "t" | "d" | null; asker: string | null };
 const td: Game<Td> = {
   key: "truth", min: 2,
-  start(players) { return { order: shuffle(players.map((p) => p.id)), turn: 0, phase: "choose", kind: null, card: null, usedT: [], usedD: [], scores: {}, log: [] }; },
+  start(players) { return { order: shuffle(players.map((p) => p.id)), turn: 0, phase: "choose", kind: null, asker: null }; },
   act(s, c, a) {
-    const cur = s.order[s.turn % s.order.length];
+    const live = s.order.filter((p) => c.players.some((x) => x.id === p));
+    for (const p of c.players) if (!live.includes(p.id)) live.push(p.id);
+    const order = live.length ? live : s.order;
+    const cur = order[s.turn % order.length];
     need(c.host || c.me === cur, "Қазір басқа адамның кезегі");
     if (a.type === "choose") {
       need(s.phase === "choose");
-      const kind = a.kind === "d" ? "d" : "t";
-      if (kind === "t") { const card = pick(TRUTHS.length, s.usedT); return { ...s, phase: "card", kind, card, usedT: [...s.usedT, card] }; }
-      const card = pick(DARES.length, s.usedD); return { ...s, phase: "card", kind, card, usedD: [...s.usedD, card] };
+      const others = order.filter((p) => p !== cur);
+      return { ...s, order, phase: "ask", kind: a.kind === "d" ? "d" : "t", asker: others.length ? others[randomInt(others.length)] : null };
     }
     if (a.type === "done") {
-      need(s.phase === "card");
-      const ok = !!a.ok;
-      const pts = ok ? (s.kind === "d" ? 2 : 1) : 0;
-      return { ...s, phase: "choose", kind: null, card: null, turn: s.turn + 1, scores: { ...s.scores, [cur]: (s.scores[cur] ?? 0) + pts }, log: [...s.log.slice(-20), { p: cur, kind: s.kind!, ok }] };
+      need(s.phase === "ask");
+      return { ...s, order, phase: "choose", kind: null, asker: null, turn: s.turn + 1 };
     }
     return bad("Белгісіз әрекет");
   },
-  view(s) { return { phase: s.phase, current: s.order[s.turn % s.order.length], next: s.order[(s.turn + 1) % s.order.length], kind: s.kind, card: s.card, scores: s.scores, log: s.log, round: Math.floor(s.turn / s.order.length) + 1 }; },
+  view(s) {
+    const n = s.order.length;
+    return { phase: s.phase, current: s.order[s.turn % n], next: s.order[(s.turn + 1) % n], kind: s.kind, asker: s.asker, round: Math.floor(s.turn / n) + 1 };
+  },
 };
 
 export const GAMES: Record<string, Game<any>> = { mafia, spy, explain, quiz, truth: td };

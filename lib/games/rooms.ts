@@ -55,7 +55,7 @@ async function lockRoom(c: any, rawCode: string): Promise<Room> {
 }
 
 async function players(c: any, roomId: string): Promise<(Player & { device: string })[]> {
-  const r = await c.query("SELECT id::text, name, device FROM game_players WHERE room_id = $1 ORDER BY id", [roomId]);
+  const r = await c.query("SELECT id::text, name, device FROM game_players WHERE room_id = $1 ORDER BY game_players.id", [roomId]);
   return r.rows;
 }
 
