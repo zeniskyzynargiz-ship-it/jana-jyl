@@ -180,10 +180,21 @@ test("jomart: approve, cap, draw without self-pairs, send/confirm, dispute, pena
     assert.equal((await fresh(`/api/jomart/${C2}/join`, "POST", { name: "Жаңа", phone: phone(), card: bad.info.card })).status, 403, "same card");
     const fresh2 = await user("Жаңа2");
     assert.equal((await fresh2(`/api/jomart/${C2}/join`, "POST", { name: "Жаңа2", phone: bad.info.phone, card: card() })).status, 403, "same phone");
-    // honest members join again for free; leaving before the draw is allowed
+    // the first Жомарт Санта is free; the next one needs the 990/2490 tariff
     const again = { ...people[3].info, card: card(), phone: phone() };
-    assert.equal((await people[3].u(`/api/jomart/${C2}/join`, "POST", again)).status, 200, "joining is free");
+    const j2 = await people[3].u(`/api/jomart/${C2}/join`, "POST", again);
+    assert.equal(j2.status, 402, "second join needs a tariff");
+    assert.equal(j2.data.code, "NEED_PLAN");
+    const p3 = (await people[3].u("/api/auth/me")).data.user.id;
+    await db.query("INSERT INTO orders (user_id, product, amount, code, status, expires_at, paid_at) VALUES ($1, 'jomart', 990, '000000', 'paid', now(), now())", [p3]);
+    assert.equal((await people[3].u(`/api/jomart/${C2}/join`, "POST", again)).status, 200, "990 tariff lets them join");
     assert.equal((await people[3].u(`/api/jomart/${C2}/leave`, "POST", {})).status, 200);
+    // leaving before the draw gives the free entry back
+    const nf = await user("Тегін");
+    const nfInfo = { name: "Тегін", phone: phone(), card: card() };
+    assert.equal((await nf(`/api/jomart/${C2}/join`, "POST", nfInfo)).status, 200, "first join is free");
+    assert.equal((await nf(`/api/jomart/${C2}/leave`, "POST", {})).status, 200);
+    assert.equal((await nf(`/api/jomart/${C2}/join`, "POST", nfInfo)).status, 200, "free entry returned after leaving");
     // the non-payer lost stars and got a notice
     assert.ok((await bad.u("/api/notifications")).data.notifications.some((n) => n.kind === "jm_banned"));
   } finally {

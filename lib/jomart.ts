@@ -4,7 +4,7 @@ import { pool, query, tx } from "./db";
 import { AppError } from "./santa";
 import { inviteCode } from "./codes";
 import { drawCycle } from "./draw";
-import { chargeOpen, planOf, refundJoins } from "./billing";
+import { chargeJoin, chargeOpen, planOf, refundJoins } from "./billing";
 import { notify } from "./notify";
 import { CREATE_STARS, rewardTrust, starsOfMany, trustOf } from "./trust";
 
@@ -441,7 +441,8 @@ export async function joinJomart(code: string, userId: string, device: string, b
     if (isOwner && approved >= ev.max_people && prev?.status !== "approved") throw new AppError(400, "Орын қалмады");
     const status = prev?.status === "approved" || isOwner ? "approved" : "pending";
     const active = prev && (prev.status === "pending" || prev.status === "approved");
-    const paidWith = active ? (prev as any).paid_with : null; // joining is free; an organizer's own fee is settled with them
+    // The first Жомарт Санта is free; after that joining needs the 990 or 2490 tariff. The organizer joins their own for free.
+    const paidWith = active ? (prev as any).paid_with : isOwner ? null : await chargeJoin(c, userId);
     const vals = [ev.id, userId, name, threads, phone, encryptCard(card), hash, card.slice(-4), device, status, paidWith];
     if (prev)
       await c.query(

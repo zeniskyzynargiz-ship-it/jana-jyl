@@ -17,7 +17,7 @@ type PairState = {
 };
 type Row = { id: string; name: string; threads: string | null; phone: string; last4: string; done: number; stars: number; bans: number };
 type View = {
-  plan: { credits: number; unlimitedUntil: string | null; games: boolean; freeUsed: boolean } | null; // unused since joining is free
+  plan: { credits: number; unlimitedUntil: string | null; games: boolean; freeUsed: boolean; jomartTariff?: boolean } | null;
   event: {
     code: string; title: string; about: string; minAmount: number; maxAmount: number; maxPeople: number; joinUntil: string;
     payUntil: string; status: string; listed: boolean; approved: number; pending: number; isOwner: boolean;
@@ -212,7 +212,8 @@ export default function JomartPage({ params }: { params: Promise<{ code: string 
                 {tr(`Бұл Сантаның тіркелу ақысы: ${tenge(e.entryFee)}. Өтініш жібергеннен кейін ұйымдастырушыға WhatsApp арқылы жазып, ақыны оған төлейсіз. Ол төлемді көрген соң қабылдайды.`,
                     `Взнос за участие: ${tenge(e.entryFee)}. После заявки напишите организатору в WhatsApp и оплатите ему. Он одобрит после оплаты.`)}
               </div>
-            ) : <div className="note">{tr("Қатысу тегін 🎁", "Участие бесплатное 🎁")}</div>}
+            ) : null}
+            {!v.plan?.unlimitedUntil && !v.plan?.jomartTariff && <div className="note">{v.plan?.freeUsed ? tr("Тегін қатысуыңыз қолданылды. Келесісі 990 ₸ не 2490 ₸ тарифімен.", "Бесплатное участие использовано. Дальше с тарифом 990 ₸ или 2490 ₸.") : tr("Бірінші қатысуыңыз тегін 🎁", "Первое участие бесплатно 🎁")}</div>}
             {err && <div className="err">{err}{needPlan && <> <Link href="/pricing">{tr("Тарифтер →", "Тарифы →")}</Link></>}</div>}
             <button className="btn btn-red btn-block mt" disabled={busy || !agree || card.replace(/\D/g, "").length !== 16}>
               {busy ? <span className="spin" /> : <Icon name="arrow" />} {tr("Өтініш жіберу", "Отправить заявку")}

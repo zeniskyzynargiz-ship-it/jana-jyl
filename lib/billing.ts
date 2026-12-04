@@ -13,6 +13,7 @@ export async function planOf(c: C | null, userId: string) {
   const q = c ? (s: string, p: unknown[]) => c.query(s, p).then((r) => r.rows) : query;
   const u = (await q("SELECT jm_credits, santa_credits, jm_open_credits, unlimited_until, games_paid FROM users WHERE id = $1", [userId]))[0];
   const free = (await q("SELECT 1 FROM jm_members WHERE user_id = $1 AND paid_with = 'free' LIMIT 1", [userId]))[0];
+  const tariff = (await q("SELECT 1 FROM orders WHERE user_id = $1 AND product = 'jomart' AND status = 'paid' LIMIT 1", [userId]))[0];
   const unlimited = u?.unlimited_until && new Date(u.unlimited_until) > new Date() ? u.unlimited_until : null;
   return {
     credits: u?.jm_credits ?? 0,
@@ -21,6 +22,7 @@ export async function planOf(c: C | null, userId: string) {
     unlimitedUntil: unlimited as Date | null,
     games: !!u?.games_paid || !!unlimited,
     freeUsed: !!free,
+    jomartTariff: !!tariff,
   };
 }
 
@@ -34,6 +36,17 @@ export async function chargeOpen(c: C, userId: string, kind: "santa" | "jomart",
   if (r.rowCount) return;
   if (kind === "santa") throw new AppError(402, "Құпия Санта ашу үшін тариф керек: 490 ₸ (ішінде ойындар да бар).", "NEED_PLAN");
   throw new AppError(402, "Жомарт Санта ашу үшін 990 ₸ не 2490 ₸ тарифі керек.", "NEED_PLAN");
+}
+
+/** What pays for joining a Жомарт Санта: the one free entry, then the 990/2490 tariff (or an old entry credit). */
+export async function chargeJoin(c: C, userId: string): Promise<string> {
+  const p = await planOf(c, userId);
+  if (p.unlimitedUntil) return "unlimited";
+  if (!p.freeUsed) return "free";
+  const r = await c.query("UPDATE users SET jm_credits = jm_credits - 1 WHERE id = $1 AND jm_credits > 0 RETURNING id", [userId]);
+  if (r.rowCount) return "credit";
+  if (p.jomartTariff) return "tariff";
+  throw new AppError(402, "Тегін қатысу қолданылды. Келесі қатысу үшін 990 ₸ не 2490 ₸ тарифі керек.", "NEED_PLAN");
 }
 
 /** Gives back what a membership used when it ends before the draw (left, rejected, cancelled). */
